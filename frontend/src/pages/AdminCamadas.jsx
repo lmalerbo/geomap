@@ -150,16 +150,11 @@ export default function AdminCamadas() {
   // precisam disparar re-render, por isso ref em vez de state.
   const detalheAtualRef = useRef({ pmtiles: null, sourceLayerId: null });
 
-  // Identifica se uma camada é "base central": está no mapa "Geral", se chama
-  // "Talhões" ou "Limites", e não tem origem (é atualizada pela automação diária)
-  const ehBaseCentral = (c) => {
-    const mapa = mapas.find((m) => m.id === c.mapa_id);
-    return (
-      !c.origem_id &&
-      mapa?.nome === "Geral" &&
-      (c.nome === "Talhões" || c.nome === "Limites")
-    );
-  };
+  // IDs das bases centrais (definidos em mapeamento-camadas.json no servidor geo)
+  // Talhões = 5, Limites = 1 — são as camadas que a automação diária atualiza.
+  // As demais camadas (em qualquer mapa) podem virar espelho destas.
+  const BASE_CENTRAL_IDS = new Set([5, 1]);
+  const ehBaseCentral = (c) => BASE_CENTRAL_IDS.has(c.id);
 
   const [atributosLinhas, setAtributosLinhas] = useState(null);
   const [arrastandoIndice, setArrastandoIndice] = useState(null); // só o feedback visual (opacity)
@@ -1263,7 +1258,7 @@ export default function AdminCamadas() {
                           <label className="campo-form-admin" style={{ marginBottom: "8px" }}>
                             <strong>Vincular à base central (atualização automática diária)</strong>
                             <span style={{ fontSize: "0.85em", color: "var(--cor-texto-suave, #666)", display: "block", marginBottom: "6px" }}>
-                              A base central (Talhões/Limites do mapa Geral) é atualizada todo dia pela automação.
+                              A base central (Talhões e Limites) é atualizada todo dia pela automação.
                               Ao vincular, esta camada recebe o mesmo arquivo e versão automaticamente.
                             </span>
                             <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
