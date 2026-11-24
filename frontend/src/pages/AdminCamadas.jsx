@@ -150,6 +150,17 @@ export default function AdminCamadas() {
   // precisam disparar re-render, por isso ref em vez de state.
   const detalheAtualRef = useRef({ pmtiles: null, sourceLayerId: null });
 
+  // Identifica se uma camada é "base central": está no mapa "Geral", se chama
+  // "Talhões" ou "Limites", e não tem origem (é atualizada pela automação diária)
+  const ehBaseCentral = (c) => {
+    const mapa = mapas.find((m) => m.id === c.mapa_id);
+    return (
+      !c.origem_id &&
+      mapa?.nome === "Geral" &&
+      (c.nome === "Talhões" || c.nome === "Limites")
+    );
+  };
+
   const [atributosLinhas, setAtributosLinhas] = useState(null);
   const [arrastandoIndice, setArrastandoIndice] = useState(null); // só o feedback visual (opacity)
   // Fonte de verdade pro onDrop — um ref, não o state acima. Eventos de
@@ -989,7 +1000,10 @@ export default function AdminCamadas() {
                             <strong>{c.nome}</strong>
                             <span className="detalhe-mapa-admin">
                               v{c.versao}
-                              {c.origem_id && <span title="Camada espelho (sincronizada)" style={{ marginLeft: "4px" }}>🔗</span>}
+                              {ehBaseCentral(c) && (
+                                <span title="Base central (atualizada pela automação diária)" style={{ marginLeft: "4px", fontWeight: "600" }}>🏠</span>
+                              )}
+                              {c.origem_id && <span title="Camada espelho (sincronizada com a base central)" style={{ marginLeft: "4px" }}>🔗</span>}
                             </span>
                           </span>
                         </button>
@@ -1104,9 +1118,30 @@ export default function AdminCamadas() {
                   {ehPontoAtual && <span className="adm-etiqueta">Pontos</span>}
                   {estiloForm?.tipoCamada === "voos" && <span className="adm-etiqueta">Apontamento de voo</span>}
                   {estiloForm?.tipoCamada === "excedente" && <span className="adm-etiqueta">Plantio excedente</span>}
-                  {camadas.find((c) => c.id === camadaSelecionadaId)?.origem_id && (
-                    <span className="adm-etiqueta" title="Camada espelho sincronizada automaticamente">🔗 Espelho</span>
-                  )}
+                  {(() => {
+                    const camadaSel = camadas.find((c) => c.id === camadaSelecionadaId);
+                    if (!camadaSel) return null;
+                    if (ehBaseCentral(camadaSel)) {
+                      return (
+                        <span className="adm-etiqueta" title="Base central — atualizada todo dia pela automação" style={{ background: "var(--cor-sucesso, #2a7)", color: "white" }}>
+                          🏠 Base central (automação diária)
+                        </span>
+                      );
+                    }
+                    if (camadaSel.origem_id) {
+                      const origem = camadas.find((c) => c.id === camadaSel.origem_id);
+                      const isBaseCentral = origem && ehBaseCentral(origem);
+                      return (
+                        <span
+                          className="adm-etiqueta"
+                          title={isBaseCentral ? "Espelho da base central (atualizada pela automação diária)" : "Camada espelho sincronizada automaticamente"}
+                        >
+                          {isBaseCentral ? "🏠 Espelho da base central" : "🔗 Espelho"}
+                        </span>
+                      );
+                    }
+                    return null;
+                  })()}
                   {situacaoSelecionada && SITUACAO_CAMADA[situacaoSelecionada.situacao] && (
                     <span className={`adm-chip adm-chip--${SITUACAO_CAMADA[situacaoSelecionada.situacao].classe}`}>
                       {SITUACAO_CAMADA[situacaoSelecionada.situacao].rotulo}
@@ -1137,6 +1172,9 @@ export default function AdminCamadas() {
                   (c) => c.id !== camadaSelecionadaId && !c.origem_id
                 );
 
+                const basesCentrais = camadasDisponiveisParaOrigem.filter(ehBaseCentral);
+                const outrasOrigens = camadasDisponiveisParaOrigem.filter((c) => !ehBaseCentral(c));
+
                 return (
                   <div className="cartao-form-admin">
                     <label className="campo-form-admin">
@@ -1157,12 +1195,27 @@ export default function AdminCamadas() {
                       <div className="adm-faixa adm-faixa--ok" style={{ margin: "16px 0", padding: "14px", borderRadius: "8px" }}>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
                           <div>
-                            <strong>🔗 Camada espelho (sincronizada)</strong>
+                            <strong>
+                              {ehBaseCentral(camadaOrigem)
+                                ? "🏠 Camada espelho da base central (sincronizada)"
+                                : "🔗 Camada espelho (sincronizada)"
+                              }
+                            </strong>
                             <p style={{ margin: "4px 0 0 0", fontSize: "0.9em", color: "var(--cor-texto-suave, #555)" }}>
                               Acompanha automaticamente: <strong>{camadaOrigem ? camadaOrigem.nome : `Camada #${camadaAtual.origem_id}`}</strong>
                               {mapaOrigem ? ` no mapa "${mapaOrigem.nome}"` : ""}.
-                              <br />
-                              Sempre que a origem for atualizada, esta camada recebe o novo arquivo e versão sozinhos.
+                              {ehBaseCentral(camadaOrigem) && <br />}
+                              {ehBaseCentral(camadaOrigem) && (
+                                <span style={{ color: "var(--cor-sucesso, #2a7)" }}>
+                                  🏠 Esta é a base central (Talhões/Limites do mapa Geral) — atualizada todo dia pela automação.
+                                </span>
+                              )}
+                              {!ehBaseCentral(camadaOrigem) && (
+                                <>
+                                  <br />
+                                  Sempre que a origem for atualizada, esta camada recebe o novo arquivo e versão sozinhos.
+                                </>
+                              )}
                             </p>
                           </div>
                           <button
@@ -1206,11 +1259,12 @@ export default function AdminCamadas() {
                           </button>
                         </form>
 
-                        <div className="cartao-vincular-espelho" style={{ margin: "16px 0", padding: "14px", border: "1px dashed var(--cor-borda, #ccc)", borderRadius: "8px" }}>
+<div className="cartao-vincular-espelho" style={{ margin: "16px 0", padding: "14px", border: "1px dashed var(--cor-borda, #ccc)", borderRadius: "8px" }}>
                           <label className="campo-form-admin" style={{ marginBottom: "8px" }}>
-                            <strong>Acompanhar camada de outro mapa (Espelho)</strong>
+                            <strong>Vincular à base central (atualização automática diária)</strong>
                             <span style={{ fontSize: "0.85em", color: "var(--cor-texto-suave, #666)", display: "block", marginBottom: "6px" }}>
-                              Ao vincular, esta camada passará a receber atualizações automáticas da camada selecionada.
+                              A base central (Talhões/Limites do mapa Geral) é atualizada todo dia pela automação.
+                              Ao vincular, esta camada recebe o mesmo arquivo e versão automaticamente.
                             </span>
                             <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
                               <select
@@ -1218,15 +1272,27 @@ export default function AdminCamadas() {
                                 onChange={(e) => setOrigemSelecionadaParaVincular(e.target.value)}
                                 style={{ flex: 1, minWidth: "220px" }}
                               >
-                                <option value="">Selecione a camada de origem…</option>
-                                {camadasDisponiveisParaOrigem.map((co) => {
+                                <option value="">Selecione a base central…</option>
+                                {basesCentrais.map((co) => {
                                   const mapa = mapas.find((m) => m.id === co.mapa_id);
                                   return (
-                                    <option key={co.id} value={co.id}>
-                                      {co.nome} ({mapa ? mapa.nome : `Mapa ${co.mapa_id}`}) · v{co.versao}
+                                    <option key={co.id} value={co.id} style={{ fontWeight: "600" }}>
+                                      🏠 {co.nome} ({mapa ? mapa.nome : `Mapa ${co.mapa_id}`}) · v{co.versao} — Base central (automação diária)
                                     </option>
                                   );
                                 })}
+                                {outrasOrigens.length > 0 && (
+                                  <optgroup label="Outras camadas (não são base central)">
+                                    {outrasOrigens.map((co) => {
+                                      const mapa = mapas.find((m) => m.id === co.mapa_id);
+                                      return (
+                                        <option key={co.id} value={co.id}>
+                                          {co.nome} ({mapa ? mapa.nome : `Mapa ${co.mapa_id}`}) · v{co.versao}
+                                        </option>
+                                      );
+                                    })}
+                                  </optgroup>
+                                )}
                               </select>
                               <button
                                 {...botaoEspelho.propsBotao({
@@ -1236,9 +1302,9 @@ export default function AdminCamadas() {
                                   onClick: vincularComoEspelho,
                                 })}
                               >
-                                {botaoEspelho.conteudo("Vincular como espelho")}
+                                {botaoEspelho.conteudo("Vincular à base central")}
                               </button>
-                            </div>
+</div>
                           </label>
                         </div>
                       </>
@@ -1274,7 +1340,7 @@ export default function AdminCamadas() {
                           checked={duplicarComoEspelho}
                           onChange={(e) => setDuplicarComoEspelho(e.target.checked)}
                         />
-                        Manter sincronizada como espelho (receberá atualizações futuras automaticamente)
+                        Manter sincronizada com a base central (receberá atualizações automáticas diárias)
                       </label>
                     </div>
 
