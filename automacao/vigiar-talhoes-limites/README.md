@@ -79,27 +79,22 @@ API de produção falha com `SELF_SIGNED_CERT_IN_CHAIN`/`fetch failed`,
 mesmo com internet normal (`curl`/navegador funcionam, porque esses
 usam o certificado do Windows).
 
-Exportar o certificado uma vez (PowerShell, no Windows desta rede):
+Exportar o certificado uma vez, no Prompt de Comando, dentro desta pasta
+(o PowerShell é bloqueado no servidor geo desde 2026-12; o `certutil` é do
+próprio Windows e não precisa de administrador para ler):
 
-```powershell
-$destino = Join-Path (Get-Location) "fortinet-ca.pem"
-$certs = Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -match "uspedra.com.br" }
-$conteudo = ""
-foreach ($cert in $certs) {
-    $b64 = [System.Convert]::ToBase64String($cert.RawData, [System.Base64FormattingOptions]::InsertLineBreaks)
-    $conteudo += "-----BEGIN CERTIFICATE-----`n$b64`n-----END CERTIFICATE-----`n"
-}
-[System.IO.File]::WriteAllText($destino, $conteudo)
+```bat
+certutil -store Root fortinet.uspedra.com.br fortinet-ca.cer
+certutil -encode fortinet-ca.cer fortinet-ca.pem
+del fortinet-ca.cer
 ```
 
-`$destino` precisa ser um caminho **absoluto** (`Join-Path (Get-Location)
-...`, não só `"fortinet-ca.pem"`) — `[System.IO.File]::WriteAllText`
-resolve caminho relativo pelo diretório atual do **processo .NET**, que
-pode divergir do `$PWD` do PowerShell (já aconteceu: o arquivo foi parar
-em `C:\Users\<usuario>\` em vez da pasta da automação, mesmo com
-`cd` já feito certinho antes — confirmado configurando isto numa máquina
-nova em 2026-08-18, ver entrada "Segundo PC" no `CLAUDE.md` da raiz do
-projeto).
+`fortinet.uspedra.com.br` é o nome (CN) do certificado do FortiGate desta
+rede, lido do `fortinet-ca.pem` já exportado. Se o `certutil` não achar,
+liste os nomes com `certutil -store Root | findstr /i "uspedra forti"`.
+Esse caminho ainda não foi testado numa máquina nova (o `.pem` do servidor
+geo foi exportado pelo PowerShell em 2026-08-18): confira se o arquivo
+começa com `-----BEGIN CERTIFICATE-----`.
 
 Isso cria `fortinet-ca.pem` nesta pasta (gitignored — é específico desta
 rede, não faz sentido versionar). `iniciar.cmd`/`listar-camadas.cmd` já
@@ -163,7 +158,7 @@ do zero, já que são binários prontos:
 5. Testar a conversão isolada antes de rodar `npm run vigiar` de
    verdade — copie um `.shp`+`.dbf`+`.shx`+`.prj` de teste pra uma pasta
    qualquer e rode (dentro de `automacao/vigiar-talhoes-limites/`):
-   ```powershell
+   ```bat
    node -e "import('../../backend/src/lib/conversaoShapefile.js').then(async m => { const nome = await m.validarShapefileNaPasta('CAMINHO_DA_PASTA_DE_TESTE'); const buf = await m.converterPastaShapefileParaPmtiles('CAMINHO_DA_PASTA_DE_TESTE', nome, 'teste'); console.log(buf.length, 'bytes', buf.subarray(0,7).toString()); })"
    ```
    Sucesso: imprime um tamanho em bytes e `PMTiles` (a assinatura do
@@ -200,25 +195,25 @@ ser criados/removidos).
 
 Cria a tarefa (não precisa de admin — roda sob o seu próprio usuário):
 
-```powershell
+```bat
 schtasks /create /sc daily /st 08:05 /tn "GeoMap - Sincronizar Talhoes Limites" /tr "\"C:\Users\lmalerbo\Documents\GitHub\geomap\automacao\vigiar-talhoes-limites\iniciar.cmd\"" /f
 ```
 
 Conferir que foi criada:
 
-```powershell
+```bat
 schtasks /query /tn "GeoMap - Sincronizar Talhoes Limites" /v /fo list
 ```
 
 Rodar manualmente uma vez pra testar sem esperar até amanhã:
 
-```powershell
+```bat
 schtasks /run /tn "GeoMap - Sincronizar Talhoes Limites"
 ```
 
 Remover a tarefa (se precisar desfazer):
 
-```powershell
+```bat
 schtasks /delete /tn "GeoMap - Sincronizar Talhoes Limites" /f
 ```
 
@@ -249,7 +244,7 @@ camadas atualizadas" é que o arquivo realmente foi pra produção.
 `ENOENT`/"não encontrado" ao converter aponta um caminho de `.env`
 errado ou a pasta copiada (passo 4.5) incompleta — a mensagem sempre
 nomeia a variável (`OGR2OGR_PATH`/`TIPPECANOE_PATH`/`TILEJOIN_PATH`/
-`PYTHON_PATH`). Testar o binário isolado direto no PowerShell (ex: `&
+`PYTHON_PATH`). Testar o binário isolado direto no Prompt de Comando (ex:
 "C:\ferramentas\cygwin-portable\root\bin\ogr2ogr.exe" --version`) reproduz
 o erro fora do Node, mais fácil de depurar.
 

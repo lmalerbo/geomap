@@ -3425,3 +3425,26 @@ no servidor geo.
   - Duplicação de camada: checkbox "Manter sincronizada como espelho" marcado por padrão.
 - **Antes de publicar**:
   - Aplicar migration 022 no banco de produção.
+
+
+**Servidor geo sem PowerShell (2026-12-08)**: a empresa bloqueou o
+PowerShell. O único uso em execução era o `vigia.mjs` da ponte, que listava
+processos com `Get-CimInstance`. Com o bloqueio, a listagem falhava, o vigia
+concluía "nada rodando" e abria uma ponte nova a cada 5 min. Agora:
+- o `iniciar.cmd` segura `laco.lock` aberto enquanto roda (redirecionamento
+  `9>` em volta de `call :laco`; com `goto` direto no bloco a trava
+  soltaria). Uma segunda cópia não consegue abrir o arquivo e fecha;
+- o `ponte.mjs` grava `ponte.pid` ao subir e o vigia confere com `tasklist`;
+- `--reiniciar` encerra só o Node (o laço sobe outro em 10 s);
+- `Ver log da ponte.cmd` usa `ver-log.mjs` (Node) no lugar de
+  `Get-Content -Wait`;
+- `.gitattributes` força CRLF nos `.cmd` (o `cmd` erra rótulos com LF);
+- os README trocaram os comandos de PowerShell por equivalentes de `cmd`
+  (certificado do FortiGate por `certutil`, sem teste numa máquina nova).
+
+Testado aqui com uma ponte falsa: nada rodando, rodando (vigia quieto),
+segunda cópia recusada, travada há 7 min (encerrada e religada pelo laço),
+recém-subida sem consulta (poupada) e reinício.
+**Ao publicar no servidor geo**: as pontes empilhadas pelo vigia antigo
+continuam abertas. Feche todas as janelas "GeoMap - Ponte DroneManagement"
+antes do `git pull` e depois rode `Reiniciar ponte.cmd`.

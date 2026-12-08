@@ -19,10 +19,11 @@ A máquina e a pasta são as mesmas da automação diária
 FortiGate (`fortinet-ca.pem`).
 
 1. **Gere um token** (texto longo e aleatório que o Render e a ponte
-   compartilham). No PowerShell:
+   compartilham). No Prompt de Comando (o PowerShell é bloqueado no
+   servidor geo):
 
-   ```powershell
-   [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
+   ```bat
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    ```
 
    Guarde o resultado. Ele vai em dois lugares: no Render e no `.env` abaixo.
@@ -33,9 +34,9 @@ FortiGate (`fortinet-ca.pem`).
 
    Salve. O Render faz um novo deploy sozinho.
 
-3. **No servidor geo**, na pasta do repositório:
+3. **No servidor geo**, na pasta do repositório (Prompt de Comando):
 
-   ```powershell
+   ```bat
    git pull
    cd backend
    npm ci --omit=dev
@@ -59,8 +60,8 @@ FortiGate (`fortinet-ca.pem`).
    alguém deixasse a janela aberta). Sem admin, use a pasta Inicializar
    do usuário e o vigia (seção "Vigia e atalhos"):
 
-   ```powershell
-   Set-Content -Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\GeoMap Ponte.cmd" -Value '@start "GeoMap - Ponte DroneManagement" /min "C:\Users\geotecnologia\Documents\geomap\automacao\ponte-dronemgmt\iniciar.cmd"'
+   ```bat
+   echo @start "GeoMap - Ponte DroneManagement" /min "C:\Users\geotecnologia\Documents\geomap\automacao\ponte-dronemgmt\iniciar.cmd" > "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\GeoMap Ponte.cmd"
    schtasks /create /sc minute /mo 5 /tn "GeoMap - Vigia da ponte" /tr "C:\Users\geotecnologia\Documents\geomap\automacao\ponte-dronemgmt\vigia.cmd" /f
    ```
 
@@ -76,7 +77,7 @@ FortiGate (`fortinet-ca.pem`).
   diária.
 - **"resposta não é do GeoMap (o portal de autenticação da rede
   expirou?)" no `log.txt`.** O portal da rede expirou. No servidor geo,
-  abra **no navegador**, e não no PowerShell, o endereço
+  abra **no navegador**, e não no terminal, o endereço
   `https://www.uspedra.com.br/suporte/module/commons/fechanet.jsp?fgNovaGuia=S`
   e entre com o usuário e a senha da rede (os mesmos do DroneManagement).
   A ponte reconecta sozinha em alguns segundos, sem reiniciar nada.
@@ -84,9 +85,11 @@ FortiGate (`fortinet-ca.pem`).
   `.env` não é igual ao do Render. Confira se não há aspas no valor e se o
   deploy no Render já terminou (aba Events). Depois de mudar o `.env`,
   reinicie a ponte: ela só lê o `.env` quando começa.
-- **Atualizar o programa.** Feche a janela, rode `git pull` (e
-  `npm ci --omit=dev` em `backend/` se as dependências mudaram) e rode
-  `schtasks /run` de novo.
+- **Atualizar o programa.** Use o atalho `Atualizar GeoMap.cmd` e depois
+  `Reiniciar ponte.cmd`. Se o `git pull` mudar o próprio `iniciar.cmd`,
+  **feche a janela da ponte antes**: o `cmd` lê o `.cmd` aos pedaços
+  enquanto roda, e trocar o arquivo por baixo quebra o laço (o vigia reabre
+  em até 5 min, mas é melhor não depender disso).
 - **O DroneManagement voltou a funcionar pela internet.** No Render, apague
   `DM_VIA_PONTE`. O backend volta a acessar a plataforma direto, e a ponte
   pode ser desligada.
@@ -98,13 +101,25 @@ erro) e um resumo por hora.
 
 ### O que o vigia faz
 
-O `vigia.mjs` roda a cada 5 minutos (agendado pelo Windows) e verifica se a
-ponte está viva lendo o `estado.json` (gravado a cada consulta bem-sucedida).
-Se o sinal de vida tem mais de 3 minutos:
-- **Processo existe (travado):** encerra com `taskkill /F`; o laço do
-  `iniciar.cmd` sobe a ponte de novo em 10 s.
-- **Processo não existe (janela fechada, PC reiniciou com login):** abre o
-  `iniciar.cmd` minimizado via `start /min`.
+O `vigia.mjs` roda a cada 5 minutos (agendado pelo Windows). Ele não usa
+PowerShell (bloqueado no servidor geo desde 2026-12); sabe o que está
+rodando por dois arquivos:
+- **`laco.lock`**: o `iniciar.cmd` segura esse arquivo aberto enquanto roda.
+  Se o vigia não consegue abri-lo, o laço está vivo. Pela mesma trava, uma
+  segunda cópia do `iniciar.cmd` avisa "Ja existe uma ponte rodando" e
+  fecha: nunca há duas pontes.
+- **`ponte.pid`**: gravado pelo `ponte.mjs` ao subir. O vigia confere com
+  `tasklist` se esse PID ainda é um `node.exe`.
+
+Com isso, e o sinal de vida do `estado.json` (gravado a cada consulta
+bem-sucedida):
+- **Sinal de vida com menos de 3 minutos:** nada a fazer.
+- **Node rodando sem sinal de vida (travado), há mais de 3 min no ar:**
+  encerra com `taskkill /F`; o laço do `iniciar.cmd` sobe a ponte de novo
+  em 10 s.
+- **Só o laço rodando:** está no intervalo de 10 s entre tentativas; espera.
+- **Nada rodando (janela fechada, PC reiniciou):** abre o `iniciar.cmd`
+  minimizado via `start /min`.
 
 Isso cobre o caso "janela aberta mas ponte nunca conectou" (portal expirado):
 o processo existe, o sinal de vida está velho, o vigia encerra e o laço religa
@@ -142,10 +157,10 @@ start "GeoMap - Ponte DroneManagement" /min iniciar.cmd
 
 | Atalho | Para que serve |
 |--------|----------------|
-| `Reiniciar ponte.cmd` | Lê o PID do `estado.json`, mata o processo se houver e abre o `iniciar.cmd` minimizado. |
+| `Reiniciar ponte.cmd` | Encerra o Node da ponte (PID do `ponte.pid`); o laço sobe uma nova em 10 s. Se o laço não estiver rodando, abre o `iniciar.cmd` minimizado. |
 | `Renovar portal da rede.cmd` | Abre no navegador a página de login do FortiGate (`fechanet.jsp`). |
 | `Rodar automacao agora.cmd` | Dispara a tarefa agendada `GeoMap - Sincronizar Talhoes Limites` imediatamente. |
-| `Ver log da ponte.cmd` | Mostra as últimas 40 linhas do `log.txt` e fica acompanhando (`tail -f`). |
+| `Ver log da ponte.cmd` | Mostra as últimas 40 linhas do `log.txt` e fica acompanhando (`tail -f`), via `ver-log.mjs` (Node, sem PowerShell). |
 | `Atualizar GeoMap.cmd` | Faz `git pull` na raiz do repo; se `backend/package-lock.json` mudou, roda `npm ci --omit=dev` no backend. |
 
 ### `portal-ultima-resposta.html`

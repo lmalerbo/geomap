@@ -35,6 +35,10 @@ async function log(mensagem) {
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// O vigia confere por este arquivo se a ponte está rodando (sem listar
+// processos pelo PowerShell, bloqueado no servidor geo).
+await writeFile(path.join(DIR, "ponte.pid"), JSON.stringify({ pid: process.pid, inicio: new Date().toISOString() })).catch(() => {});
+
 await carregarEnv(path.join(DIR, ".env"));
 // Aqui a chamada é sempre direta (estamos dentro da rede): nunca pela ponte.
 delete process.env.DM_VIA_PONTE;
