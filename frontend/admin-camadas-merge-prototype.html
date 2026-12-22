@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GeoMap Admin — Merge Camadas em Mapas (Protótipo)</title>
+  <style>
+    /* ============================================================
+       DESIGN TOKENS — Extraídos do index.css do projeto GeoMap
+       ============================================================ */
+    :root {
+      --text: #1f2933;
+      --text-muted: #52606d;
+      --bg: #f7f9fa;
+      --border: #d9e2e6;
+      --accent: #2c6b47;
+      --accent-hover: #23593a;
+      --accent-suave: #e3efe7;
+      --accent-escuro: #1f5a3a;
+      --erro: #b3261e;
+      --cor-sucesso: #2a7;
+      --adm-borda: #d9e2e6;
+      --adm-linha: #e8ecef;
+      --cartao-fundo: rgba(255, 255, 255, 0.96);
+      --cartao-borda: rgba(31, 41, 51, 0.08);
+      --cartao-sombra: 0 1px 2px rgba(16, 24, 40, 0.06), 0 8px 24px rgba(16, 24, 40, 0.12);
+      --cartao-sombra-forte: 0 1px 2px rgba(16, 24, 40, 0.06), 0 16px 40px rgba(16, 24, 40, 0.16);
+      --cartao-raio: 14px;
+      --largura-dock: 76px;
+      --largura-painel-direito: 360px;
+      --dur-micro: 120ms;
+      --dur-hover: 150ms;
+      --dur-painel: 220ms;
+      --dur-entrada: 250ms;
+      --ease-padrao: ease;
+      --ease-saida: cubic-bezier(0.22, 1, 0.36, 1);
+      --sans: "Figtree Variable", system-ui, "Segoe UI", Roboto, sans-serif;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    @keyframes entrada {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ============================================================
+       BASE
+       ============================================================ */
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 16px/1.5 var(--sans);
+      color: var(--text);
+      background: var(--bg);
+      min-height: 100vh;
+    }
+
+    /* ============================================================
+       LAYOUT ADMIN — LayoutAdmin + AdminMapas (estrutura mestre-detalhe)
+       ============================================================ */
+    .adm {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    .adm-menu {
+      width: 260px;
+      min-width: 260px;
+      background: #fff;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      z-index: 10;
+    }
+
+    .adm-marca {
+      padding: 20px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .adm-logo {
+      width: 32px;
+      height: 32px;
+      margin-right: 12px;
+      flex-shrink: 0;
+    }
+
+    .adm-marca strong { font-size: 16px; }
+    .adm-marca small { color: var(--text-muted); font-size: 12px; }
+
+    .adm-nav { flex: 1; padding: 12px 8px; }
+    .adm-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+      transition: background var(--dur-hover) var(--ease-padrao);
+    }
+    .adm-item:hover { background: #f0f3f5; }
+    .adm-item.ativo { background: var(--accent-suave); color: var(--accent-escuro); }
+    .adm-item svg { width: 20px; height: 20px; flex-shrink: 0; }
+    .adm-selo { font-size: 11px; padding: 2px 6px; border-radius: 999px; background: var(--accent-suave); color: var(--accent-escuro); font-weight: 600; margin-left: auto; }
+    .adm-selo--alerta { background: #fef3f2; color: var(--erro); }
+
+    .adm-conta {
+      padding: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .adm-avatar {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: var(--accent-suave); color: var(--accent-escuro);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 14px;
+    }
+    .adm-conta-texto { flex: 1; min-width: 0; }
+    .adm-conta-texto strong { display: block; font-size: 13px; }
+    .adm-conta-texto small { color: var(--text-muted); font-size: 11px; }
+    .adm-sair { padding: 6px 12px; font-size: 12px; color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+    .adm-sair:hover { background: #f0f3f5; color: var(--text); }
+
+    .adm-conteudo {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .adm-topo-celular { display: none; }
+
+    .adm-cabecalho {
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--border);
+      background: #fff;
+    }
+    .adm-cabecalho h1 { font-size: 24px; margin: 0 0 4px; }
+    .adm-cabecalho p { margin: 0; color: var(--text-muted); font-size: 14px; }
+
+    .adm-mestre-detalhe {
+      display: grid;
+      grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
+      gap: 16px;
+      flex: 1;
+      padding: 20px 24px;
+      align-items: start;
+      min-height: 0;
+    }
+
+    .adm-mestre {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      max-height: calc(100vh - 140px);
+      overflow-y: auto;
+    }
+
+    .adm-detalhe {
+      position: sticky;
+      top: 20px;
+      min-width: 0;
+      max-height: calc(100vh - 140px);
+      overflow-y: auto;
+    }
+
+    /* ============================================================
+       COMPONENTES COMUNS ADMIN
+       ============================================================ */
+    .adm-barra-lista { display: flex; gap: 8px; }
+    .adm-busca {
+      flex: 1; min-width: 0; height: 40px;
+      padding: 0 12px; border: 1px solid var(--adm-borda);
+      border-radius: 10px; background: #fff; font: inherit; font-size: 14px;
+    }
+    .adm-busca:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .botao, button.botao {
+      font: inherit; padding: 10px 18px; min-height: 44px;
+      border-radius: 6px; border: 1px solid var(--accent);
+      background: var(--accent); color: #fff; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      transition: background-color var(--dur-hover) var(--ease-padrao), transform var(--dur-micro) var(--ease-padrao);
+    }
+    .botao:hover, button.botao:hover { background: var(--accent-hover); }
+    .botao:active, button.botao:active { transform: scale(0.97); }
+    .botao:disabled, button.botao:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+
+    .botao-acao-primario { background: var(--accent); border-color: var(--accent); }
+    .botao-acao-primario:hover { background: var(--accent-hover); }
+    .botao-acao-secundario { background: #fff; color: var(--accent); border-color: var(--accent); }
+    .botao-acao-secundario:hover { background: var(--accent-suave); }
+    .botao-acao-perigo { background: var(--erro); border-color: var(--erro); color: #fff; }
+    .botao-acao-perigo:hover { background: #9c1f18; }
+
+    .adm-lista-cartoes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+    .adm-cartao-mapa {
+      width: 100%; min-height: 0; display: flex; flex-direction: column;
+      align-items: flex-start; gap: 4px; padding: 14px 16px;
+      border: 1px solid var(--adm-borda); border-radius: 14px; background: #fff;
+      color: var(--text); font-weight: 400; text-align: left;
+      transition: border-color var(--dur-hover) var(--ease-padrao), box-shadow var(--dur-hover) var(--ease-padrao);
+    }
+    .adm-cartao-mapa:hover { border-color: #c9d3d9; }
+    .adm-cartao-mapa.selecionado { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-suave); }
+    .adm-cartao-mapa-topo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .adm-cartao-mapa-topo strong { font-size: 15px; }
+    .adm-cartao-mapa-rodape { font-size: 12.5px; color: #5b6770; }
+    .adm-etiqueta { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: #eef1f3; color: #475467; font-size: 11.5px; font-weight: 600; }
+    .adm-vazio { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-muted); font-size: 14px; padding: 24px; }
+    .adm-icone-vazio { width: 20px; height: 20px; color: var(--border); flex-shrink: 0; }
+
+    .adm-cartao { border: 1px solid var(--adm-borda); border-radius: 14px; background: #fff; padding: 20px; }
+    .adm-painel-titulo { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+    .adm-painel-titulo > div { flex: 1; min-width: 0; }
+    .adm-painel-titulo h2 { font-size: 20px; margin: 0 0 4px; }
+    .adm-painel-titulo p { margin: 0; color: var(--text-muted); font-size: 13.5px; }
+
+    .segmentado { display: flex; gap: 4px; background: #f5f7f8; padding: 4px; border-radius: 10px; margin-bottom: 16px; }
+    .segmentado button { flex: 1; padding: 8px 12px; border: none; background: transparent; color: var(--text-muted); font: inherit; font-weight: 500; font-size: 13px; border-radius: 8px; cursor: pointer; transition: all var(--dur-hover) var(--ease-padrao); }
+    .segmentado button:hover { color: var(--text); background: #eef1f3; }
+    .segmentado button.ativo { background: #fff; color: var(--accent); box-shadow: 0 1px 2px rgba(16,24,40,0.06); }
+
+    .adm-aba { animation: entrada var(--dur-hover) var(--ease-saida); }
+    .adm-aba-topo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
+    .adm-suave { color: var(--text-muted); font-size: 13px; }
+    .adm-link-forte { font-size: 13.5px; font-weight: 600; color: var(--accent); text-decoration: none; }
+    .adm-link-forte:hover { text-decoration: underline; }
+
+    .adm-lista-ordem { list-style: none; margin: 0; padding: 0; border: 1px solid var(--adm-linha); border-radius: 12px; overflow: hidden; }
+    .adm-lista-ordem li { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 12px; background: #fff; border-bottom: 1px solid var(--adm-linha); }
+    .adm-lista-ordem li:last-child { border-bottom: none; }
+    .adm-lista-ordem li[draggable="true"] { cursor: grab; }
+    .adm-lista-ordem li.arrastando { opacity: 0.5; }
+    .adm-alca { color: #98a2b3; font-size: 16px; }
+    .adm-posicao { width: 24px; height: 24px; border-radius: 50%; background: #f1f4f6; color: #475467; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .adm-ordem-nome { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .adm-ordem-nome a { color: var(--text); text-decoration: none; font-weight: 600; }
+    .adm-ordem-nome a:hover { text-decoration: underline; }
+    .adm-ordem-nome small { font-size: 12px; color: var(--text-muted); }
+    .adm-setas { display: inline-flex; gap: 2px; }
+    .adm-setas button { width: 28px; height: 28px; border: 1px solid var(--adm-borda); background: #fff; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--text-muted); transition: all var(--dur-micro) var(--ease-padrao); }
+    .adm-setas button:hover:not(:disabled) { background: var(--accent-suave); color: var(--accent); border-color: var(--accent); }
+    .adm-setas button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .adm-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600; }
+    .adm-chip--ok { background: #e3efe7; color: #1f5a3a; }
+    .adm-chip--andamento { background: #eef3fa; color: #255ab0; }
+    .adm-chip--alerta { background: #fef3f2; color: #b3261e; }
+    .adm-chip--erro { background: #fef3f2; color: #b3261e; }
+    .adm-chip--neutro { background: #f1f4f6; color: #475467; }
+
+    .adm-barra-pendente { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: #fffbe6; border: 1px solid #f5e68c; border-radius: 10px; margin-top: 12px; flex-wrap: wrap; }
+    .adm-barra-pendente .botao { flex-shrink: 0; }
+
+    .adm-campo { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+    .adm-campo label { font-size: 13px; font-weight: 500; color: var(--text); }
+    .adm-campo input, .adm-campo select, .adm-campo textarea { padding: 10px 12px; border: 1px solid var(--adm-borda); border-radius: 8px; background: #fff; font: inherit; font-size: 14px; }
+    .adm-campo input:focus, .adm-campo select:focus, .adm-campo textarea:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .adm-acoes-form { display: flex; gap: 10px; justify-content: flex-end; padding-top: 8px; }
+    .adm-bloco-acao { border-top: 1px solid var(--adm-linha); padding-top: 16px; margin-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .adm-bloco-acao--perigo { border-color: #fecaca; }
+    .adm-bloco-acao strong { display: block; font-size: 14px; margin-bottom: 2px; }
+    .adm-bloco-acao .adm-suave { font-size: 12.5px; }
+
+    .adm-voltar-lista { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; margin-bottom: 16px; font-size: 13px; color: var(--text-muted); text-decoration: none; border: 1px solid var(--adm-borda); border-radius: 8px; background: #fff; transition: all var(--dur-hover) var(--ease-padrao); }
+    .adm-voltar-lista:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-suave); }
+
+    /* ============================================================
+       NOVO: WORKSPACE DE CAMADAS (integrado na aba Camadas)
+       ============================================================ */
+    .adm-workspace-camadas {
+      display: grid;
+      grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+      gap: 16px;
+      height: 100%;
+      min-height: 500px;
+    }
+
+    .adm-workspace-lista {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      background: #fff;
+      border: 1px solid var(--adm-borda);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    .adm-workspace-lista-header {
+      display: flex; align-items: center; gap: 8px;
+      padding: 12px 16px; border-bottom: 1px solid var(--adm-linha);
+      background: #fafbfc;
+    }
+    .adm-workspace-lista-header h3 { margin: 0; font-size: 14px; font-weight: 600; flex: 1; }
+    .adm-filtro-mapa { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--adm-borda); border-radius: 8px; background: #fff; font: inherit; font-size: 13px; }
+    .adm-btn-nova-camada { padding: 6px 12px; font-size: 12px; min-height: 32px; }
+
+    .adm-grupos-mapa { list-style: none; margin: 0; padding: 8px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; flex: 1; }
+    .adm-grupo-mapa { border: 1px solid var(--adm-borda); border-radius: 10px; background: #fff; overflow: hidden; }
+    .adm-grupo-mapa-header {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 12px; background: #fafbfc; border-bottom: 1px solid var(--adm-linha);
+      cursor: pointer; user-select: none;
+    }
+    .adm-grupo-mapa-header:hover { background: #f0f3f5; }
+    .adm-grupo-mapa-icone { width: 20px; height: 20px; color: var(--text-muted); flex-shrink: 0; transition: transform var(--dur-hover) var(--ease-padrao); }
+    .adm-grupo-mapa[aria-expanded="true"] .adm-grupo-mapa-icone { transform: rotate(90deg); }
+    .adm-grupo-mapa-titulo { flex: 1; font-weight: 600; font-size: 13.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .adm-grupo-mapa-count { font-size: 12px; color: var(--text-muted); font-weight: 400; }
+    .adm-grupo-mapa-camadas { list-style: none; margin: 0; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 4px; }
+    .adm-camada-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 10px; border-radius: 8px;
+      background: #fff; border: 1px solid transparent;
+      cursor: pointer; transition: all var(--dur-hover) var(--ease-padrao);
+      font-size: 13px;
+    }
+    .adm-camada-item:hover { background: #f5f7f8; border-color: var(--adm-borda); }
+    .adm-camada-item.selecionado { background: var(--accent-suave); border-color: var(--accent); }
+    .adm-camada-icone { width: 20px; height: 20px; color: var(--accent); flex-shrink: 0; }
+    .adm-camada-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .adm-camada-nome { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .adm-camada-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-muted); }
+    .adm-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; font-size: 10px; font-weight: 600; }
+    .adm-badge--base { background: var(--cor-sucesso); color: #fff; }
+    .adm-badge--espelho-base { background: var(--accent-suave); color: var(--accent-escuro); }
+    .adm-badge--espelho { background: #eef1f3; color: #475467; }
+    .adm-camada-situacao { flex-shrink: 0; }
+    .adm-camada-situacao .adm-chip { font-size: 10px; height: 20px; padding: 0 6px; }
+
+    .adm-workspace-detalhe {
+      display: flex; flex-direction: column; gap: 16px;
+      min-width: 0; background: #fff; border: 1px solid var(--adm-borda);
+      border-radius: 14px; padding: 20px; overflow-y: auto;
+    }
+
+    .adm-detalhe-header {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding-bottom: 16px; border-bottom: 1px solid var(--adm-linha); margin-bottom: 8px;
+    }
+    .adm-detalhe-header h2 { margin: 0; font-size: 18px; }
+    .adm-detalhe-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+    .adm-detalhe-meta { margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+
+    .adm-abas-editor { display: flex; gap: 4px; border-bottom: 1px solid var(--adm-linha); margin-bottom: 16px; }
+    .adm-aba-editor-btn {
+      padding: 10px 16px; border: none; background: transparent;
+      color: var(--text-muted); font: inherit; font-weight: 500; font-size: 13px;
+      border-bottom: 2px solid transparent; margin-bottom: -1px;
+      cursor: pointer; transition: all var(--dur-hover) var(--ease-padrao);
+    }
+    .adm-aba-editor-btn:hover { color: var(--text); }
+    .adm-aba-editor-btn.ativo { color: var(--accent); border-bottom-color: var(--accent); }
+
+    .adm-secao-editor { display: flex; flex-direction: column; gap: 16px; }
+
+    .adm-grupo-campo { display: flex; flex-direction: column; gap: 6px; }
+    .adm-grupo-campo label { font-size: 13px; font-weight: 500; }
+    .adm-grupo-campo input, .adm-grupo-campo select { padding: 10px 12px; border: 1px solid var(--adm-borda); border-radius: 8px; background: #fff; font: inherit; font-size: 14px; }
+    .adm-grupo-campo-row { display: flex; gap: 12px; }
+    .adm-grupo-campo-row .adm-grupo-campo { flex: 1; }
+
+    .adm-slider { width: 100%; accent-color: var(--accent); }
+    .adm-slider-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+
+    .adm-tipo-desenho { display: flex; gap: 12px; flex-wrap: wrap; }
+    .adm-tipo-desenho-opcao {
+      flex: 1; min-width: 140px; display: flex; flex-direction: column; gap: 8px;
+      padding: 12px; border: 2px solid var(--adm-borda); border-radius: 10px; background: #fff;
+      cursor: pointer; transition: all var(--dur-hover) var(--ease-padrao);
+    }
+    .adm-tipo-desenho-opcao:hover { border-color: var(--accent); }
+    .adm-tipo-desenho-opcao.selecionado { border-color: var(--accent); background: var(--accent-suave); }
+    .adm-tipo-desenho-opcao input { position: absolute; opacity: 0; pointer-events: none; }
+    .adm-tipo-desenho-icone { width: 28px; height: 28px; color: var(--text-muted); }
+    .adm-tipo-desenho-opcao.selecionado .adm-tipo-desenho-icone { color: var(--accent); }
+    .adm-tipo-desenho-label { font-weight: 600; font-size: 13px; }
+    .adm-tipo-desenho-desc { font-size: 11.5px; color: var(--text-muted); }
+
+    .adm-lista-atributos { list-style: none; margin: 0; padding: 0; border: 1px solid var(--adm-linha); border-radius: 10px; overflow: hidden; }
+    .adm-atributo-linha { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #fff; border-bottom: 1px solid var(--adm-linha); }
+    .adm-atributo-linha:last-child { border-bottom: none; }
+    .adm-atributo-drag { color: #98a2b3; cursor: grab; }
+    .adm-atributo-visivel { width: 20px; height: 20px; accent-color: var(--accent); flex-shrink: 0; }
+    .adm-atributo-campo { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; }
+    .adm-atributo-rotulo { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--adm-borda); border-radius: 6px; background: #fff; font: inherit; font-size: 13px; }
+    .adm-atributo-original { font-size: 11px; color: var(--text-muted); margin-left: 8px; white-space: nowrap; }
+    .adm-atributo-acoes { display: flex; gap: 4px; }
+    .adm-atributo-acoes button { width: 28px; height: 28px; border: 1px solid var(--adm-borda); background: #fff; border-radius: 6px; cursor: pointer; color: var(--text-muted); display: flex; align-items: center; justify-content: center; font-size: 12px; transition: all var(--dur-micro) var(--ease-padrao); }
+    .adm-atributo-acoes button:hover { background: var(--accent-suave); color: var(--accent); border-color: var(--accent); }
+
+    .adm-acoes-atributos { display: flex; gap: 8px; margin-bottom: 12px; }
+    .adm-acoes-atributos .botao { padding: 8px 14px; font-size: 12.5px; min-height: 36px; }
+
+    .adm-versoes { border-top: 1px solid var(--adm-linha); padding-top: 16px; margin-top: 8px; }
+    .adm-versoes-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+    .adm-versao-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; background: #fafbfc; border: 1px solid var(--adm-linha); border-radius: 10px; }
+    .adm-versao-info { display: flex; flex-direction: column; gap: 2px; }
+    .adm-versao-numero { font-weight: 600; font-size: 13px; }
+    .adm-versao-data { font-size: 11.5px; color: var(--text-muted); }
+    .adm-versao-acoes { display: flex; gap: 8px; flex-shrink: 0; }
+
+    .adm-banner-espelho { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; background: #f0f7ff; border: 1px solid #d6e8fb; border-radius: 10px; margin-bottom: 16px; }
+    .adm-banner-espelho.icone { width: 24px; height: 24px; color: var(--accent); flex-shrink: 0; margin-top: 2px; }
+    .adm-banner-espelho-texto { flex: 1; min-width: 0; font-size: 13px; line-height: 1.5; }
+    .adm-banner-espelho-texto strong { display: block; margin-bottom: 4px; }
+    .adm-banner-espelho-texto .adm-link-forte { font-size: 12.5px; }
+
+    .adm-vincular-base { border-top: 1px solid var(--adm-linha); padding-top: 16px; margin-top: 8px; }
+    .adm-vincular-base h4 { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+    .adm-vincular-base p { margin: 0 0 12px; font-size: 12.5px; color: var(--text-muted); }
+    .adm-vincular-select { width: 100%; padding: 10px 12px; border: 1px solid var(--adm-borda); border-radius: 8px; background: #fff; font: inherit; font-size: 14px; margin-bottom: 12px; }
+
+    .adm-upload-area { border: 2px dashed var(--adm-borda); border-radius: 10px; padding: 24px; text-align: center; transition: all var(--dur-hover) var(--ease-padrao); }
+    .adm-upload-area:hover, .adm-upload-area.drag-over { border-color: var(--accent); background: var(--accent-suave); }
+    .adm-upload-area input { display: none; }
+
+    /* ============================================================
+       RESPONSIVO — Mobile ≤ 900px
+       ============================================================ */
+    @media (max-width: 900px) {
+      .adm-menu { position: fixed; left: 0; top: 0; bottom: 0; width: 280px; max-width: 85vw; transform: translateX(-100%); transition: transform var(--dur-painel) var(--ease-saida); z-index: 50; box-shadow: var(--cartao-sombra-forte); }
+      .adm-menu.aberto { transform: translateX(0); }
+      .adm-fundo-menu { display: none; position: fixed; inset: 0; background: rgba(16,24,40,0.32); z-index: 40; }
+      .adm-fundo-menu.visivel { display: block; }
+      .adm-topo-celular { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: #fff; border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20; }
+      .adm-botao-menu { width: 44px; height: 44px; border: none; background: transparent; border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text); }
+      .adm-botao-menu:hover { background: #f0f3f5; }
+      .adm-conteudo { padding-top: 0; }
+
+      .adm-mestre-detalhe { grid-template-columns: 1fr; padding: 16px; }
+      .adm-mestre { max-height: none; position: static; }
+      .adm-detalhe { position: static; max-height: none; }
+
+      .adm-workspace-camadas { grid-template-columns: 1fr; }
+      .adm-workspace-lista { position: sticky; top: 70px; max-height: 50vh; }
+    }
+
+    @media (max-width: 640px) {
+      .adm-cabecalho { padding: 16px; }
+      .adm-mestre-detalhe { padding: 12px; }
+      .adm-workspace-detalhe { padding: 16px; }
+      .adm-tipo-desenho-opcao { min-width: 100%; }
+      .adm-grupo-campo-row { flex-direction: column; }
+      .adm-versao-item { flex-direction: column; align-items: flex-start; }
+      .adm-versao-acoes { width: 100%; justify-content: flex-end; }
+    }
+
+    /* ============================================================
+       PROTÓTIPO ESPECÍFICO — Estados interativos
+       ============================================================ */
+    .prototype-nav { display: flex; gap: 8px; padding: 16px; background: #fff; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+    .prototype-nav button { padding: 8px 16px; border: 1px solid var(--adm-borda); background: #fff; border-radius: 8px; font: inherit; font-size: 13px; cursor: pointer; transition: all var(--dur-hover) var(--ease-padrao); }
+    .prototype-nav button:hover { border-color: var(--accent); color: var(--accent); }
+    .prototype-nav button.ativo { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .prototype-panel { display: none; animation: entrada var(--dur-entrada) var(--ease-saida); }
+    .prototype-panel.ativo { display: block; }
+
+    .estado-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; margin-bottom: 16px; }
+    .estado-badge--desktop { background: #e3efe7; color: #1f5a3a; }
+    .estado-badge--mobile { background: #eef3fa; color: #255ab0; }
+    .estado-badge--empty { background: #fef3f2; color: #b3261e; }
+  </style>
+</head>
+<body>
+  <nav class="prototype-nav" role="tablist" aria-label="Estados do protótipo">
+    <button role="tab" aria-selected="true" class="ativo" onclick="showPanel('desktop-com-mapa')">🖥️ Desktop — Mapa selecionado</button>
+    <button role="tab" aria-selected="false" onclick="showPanel('desktop-sem-mapa')">🖥️ Desktop — Sem mapa</button>
+    <button role="tab" aria-selected="false" onclick="showPanel('mobile-com-mapa')">📱 Mobile — Mapa selecionado</button>
+    <button role="tab" aria-selected="false" onclick="showPanel('mobile-sem-mapa')">📱 Mobile — Sem mapa</button>
+    <button role="tab" aria-selected="false" onclick="showPanel('empty-camada')">📭 Camada sem mapa</button>
+    <button role="tab" aria-selected="false" onclick="showPanel('espelho-base')">🔗 Espelho da base central</button>
+    <button role="tab" aria-selected="false" onclick="showPanel('versoes')">📦 Histórico de versões</button>
+  </nav>
+
+  <!-- ============================================================
+       ESTADO 1: DESKTOP — Mapa selecionado, aba Camadas aberta
+       ============================================================ -->
+  <section id="panel-desktop-com-mapa" class="prototype-panel ativo" role="tabpanel">
+    <span class="estado-badge estado-badge--desktop">Desktop • Mapa "Operacional" selecionado • Aba Camadas ativa</span>
+    <div class="adm">
+      <!-- Menu Lateral -->
+      <nav class="adm-menu" aria-label="Administração">
+        <div class="adm-marca">
+          <svg class="adm-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 21s-6-5.3-6-11a6 6 0 0 1 12 0c0 5.7-6 11-6 11Z" />
+            <circle cx="12" cy="10" r="2.2" />
+          </svg>
+          <div><strong>GeoMap</strong><small>Administração</small></div>
+        </div>
+        <div class="adm-nav">
+          <a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Visão geral</span></a>
+          <a href="#" class="adm-item ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Mapas</span><span class="adm-selo">12</span></a>
+          <a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg><span>Usuários e grupos</span></a>
+          <a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 20v-6M12 20V4M18 20v-10"/></svg><span>Estatísticas</span></a>
+        </div>
+        <div class="adm-conta">
+          <span class="adm-avatar">LA</span>
+          <div class="adm-conta-texto"><strong>Leo Malerbo</strong><small>Administrador</small></div>
+          <button class="adm-sair">Sair</button>
+        </div>
+      </nav>
+
+      <!-- Conteúdo Principal -->
+      <main class="adm-conteudo">
+        <header class="adm-cabecalho">
+          <h1>Mapas</h1>
+          <p>12 mapas · 48 camadas · escolha um mapa para gerenciar camadas, acesso e detalhes</p>
+        </header>
+
+        <div class="adm-mestre-detalhe">
+          <!-- Sidebar: Lista de Mapas -->
+          <section class="adm-mestre" aria-label="Lista de mapas">
+            <div class="adm-barra-lista">
+              <input type="search" class="adm-busca" placeholder="Filtrar mapas" aria-label="Filtrar mapas">
+              <button class="botao botao-acao-primario">+ Novo mapa</button>
+            </div>
+            <ul class="adm-lista-cartoes">
+              <li>
+                <button class="adm-cartao-mapa" aria-current="false">
+                  <span class="adm-cartao-mapa-topo">
+                    <strong>Irrigação</strong>
+                    <span class="adm-etiqueta">Anotações</span>
+                  </span>
+                  <span class="adm-suave">Setores de pivô e gotejamento</span>
+                  <span class="adm-cartao-mapa-rodape">4 camadas · Agronomia, Operações</span>
+                </button>
+              </li>
+              <li>
+                <button class="adm-cartao-mapa selecionado" aria-current="true">
+                  <span class="adm-cartao-mapa-topo">
+                    <strong>Operacional</strong>
+                    <span class="adm-etiqueta">Anotações</span>
+                  </span>
+                  <span class="adm-suave">Mapa base para uso diário em campo</span>
+                  <span class="adm-cartao-mapa-rodape">6 camadas · Todos os grupos</span>
+                  <span class="adm-chip adm-chip--alerta">Talhões, Limites atrasadas</span>
+                </button>
+              </li>
+              <li>
+                <button class="adm-cartao-mapa" aria-current="false">
+                  <span class="adm-cartao-mapa-topo">
+                    <strong>Temático</strong>
+                  </span>
+                  <span class="adm-suave">Camadas por tema (solo, clima, etc.)</span>
+                  <span class="adm-cartao-mapa-rodape">5 camadas · Agronomia</span>
+                </button>
+              </li>
+              <li>
+                <button class="adm-cartao-mapa" aria-current="false">
+                  <span class="adm-cartao-mapa-topo">
+                    <strong>Plantio Excedente</strong>
+                    <span class="adm-etiqueta">Apontamento de voo</span>
+                  </span>
+                  <span class="adm-suave">Acompanhamento de ajustes de plantio</span>
+                  <span class="adm-cartao-mapa-rodape">2 camadas · Analistas, Gestores</span>
+                </button>
+              </li>
+              <li>
+                <button class="adm-cartao-mapa" aria-current="false">
+                  <span class="adm-cartao-mapa-topo">
+                    <strong>ICOL</strong>
+                  </span>
+                  <span class="adm-suave">Índice de Colheita</span>
+                  <span class="adm-cartao-mapa-rodape">3 camadas · Operações</span>
+                </button>
+              </li>
+            </ul>
+          </section>
+
+          <!-- Detalhe: Mapa Operacional - Aba Camadas (NOVO WORKSPACE) -->
+          <section class="adm-detalhe" aria-label="Mapa Operacional">
+            <div class="adm-cartao adm-painel-mapa">
+              <div class="adm-painel-titulo">
+                <div>
+                  <h2>Operacional</h2>
+                  <p class="adm-suave">6 camadas · Todos os grupos</p>
+                </div>
+                <a href="#" class="botao botao-acao-secundario adm-link-botao">Abrir no mapa</a>
+              </div>
+
+              <div class="segmentado adm-abas" role="tablist" aria-label="Seções do mapa">
+                <button role="tab" aria-selected="true" class="ativo">Camadas</button>
+                <button role="tab" aria-selected="false">Acesso</button>
+                <button role="tab" aria-selected="false">Detalhes</button>
+              </div>
+
+              <!-- NOVA ABA CAMADAS: WORKSPACE COMPLETO -->
+              <div class="adm-aba" role="tabpanel">
+                <div class="adm-workspace-camadas">
+                  <!-- Lado Esquerdo: Lista de Camadas agrupada por mapa (mas só mostra do mapa selecionado) -->
+                  <div class="adm-workspace-lista">
+                    <div class="adm-workspace-lista-header">
+                      <h3>Camadas do "Operacional"</h3>
+                      <select class="adm-filtro-mapa" aria-label="Filtrar por mapa">
+                        <option value="operacional" selected>Operacional (6)</option>
+                        <option value="todos">Todos os mapas (48)</option>
+                        <option value="tematico">Temático (5)</option>
+                        <option value="irrigacao">Irrigação (4)</option>
+                        <option value="excedente">Plantio Excedente (2)</option>
+                        <option value="icol">ICOL (3)</option>
+                      </select>
+                      <button class="botao botao-acao-primario adm-btn-nova-camada">+ Nova camada</button>
+                    </div>
+                    <ul class="adm-grupos-mapa" role="tree">
+                      <li class="adm-grupo-mapa" aria-expanded="true">
+                        <div class="adm-grupo-mapa-header" onclick="toggleGrupo(this)">
+                          <svg class="adm-grupo-mapa-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+                          <span class="adm-grupo-mapa-titulo">
+                            <strong>Operacional</strong>
+                            <span class="adm-grupo-mapa-count">6 camadas</span>
+                          </span>
+                        </div>
+                        <ul class="adm-grupo-mapa-camadas" role="group">
+                          <li class="adm-camada-item selecionado" data-camada="talhoes" onclick="selectCamada('talhoes')">
+                            <svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 9"/></svg>
+                            <div class="adm-camada-info">
+                              <span class="adm-camada-nome">Talhões</span>
+                              <span class="adm-camada-meta">
+                                <span class="adm-badge adm-badge--base">🏠 Base central</span>
+                                <span>v2.5</span>
+                              </span>
+                            </div>
+                            <span class="adm-camada-situacao"><span class="adm-chip adm-chip--alerta">Atrasada · 2 dias</span></span>
+                          </li>
+                          <li class="adm-camada-item" data-camada="limites" onclick="selectCamada('limites')">
+                            <svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+                            <div class="adm-camada-info">
+                              <span class="adm-camada-nome">Limites</span>
+                              <span class="adm-camada-meta">
+                                <span class="adm-badge adm-badge--base">🏠 Base central</span>
+                                <span>v1.8</span>
+                              </span>
+                            </div>
+                            <span class="adm-camada-situacao"><span class="adm-chip adm-chip--ok">Em dia</span></span>
+                          </li>
+                          <li class="adm-camada-item" data-camada="talhoes-25" onclick="selectCamada('talhoes-25')">
+                            <svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 9"/></svg>
+                            <div class="adm-camada-info">
+                              <span class="adm-camada-nome">Talhões (Temático)</span>
+                              <span class="adm-camada-meta">
+                                <span class="adm-badge adm-badge--espelho-base">🔗 Espelho da base</span>
+                                <span>v2.5</span>
+                              </span>
+                            </div>
+                            <span class="adm-camada-situacao"><span class="adm-chip adm-chip--ok">Sincronizado</span></span>
+                          </li>
+                          <li class="adm-camada-item" data-camada="limites-21" onclick="selectCamada('limites-21')">
+                            <svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+                            <div class="adm-camada-info">
+                              <span class="adm-camada-nome">Limites (Irrigação)</span>
+                              <span class="adm-camada-meta">
+                                <span class="adm-badge adm-badge--espelho-base">🔗 Espelho da base</span>
+                                <span>v1.8</span>
+                              </span>
+                            </div>
+                            <span class="adm-camada-situacao"><span class="adm-chip adm-chip--ok">Sincronizado</span></span>
+                          </li>
+                          <li class="adm-camada-item" data-camada="malhas" onclick="selectCamada('malhas')">
+                            <svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 9"/></svg>
+                            <div class="adm-camada-info">
+                              <span class="adm-camada-nome">Malhas Viárias</span>
+                              <span class="adm-camada-meta">
+                                <span>v1.0</span>
+                              </span>
+                            </div>
+                            <span class="adm-camada-situacao"><span class="adm-chip adm-chip--neutro">Autônoma</span></span>
+                          </li>
+                          <li class="adm-camada-item" data-camada="pontos" onclick="selectCamada('pontos')">
+                            <svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/></svg>
+                            <div class="adm-camada-info">
+                              <span class="adm-camada-nome">Pontos de Captação</span>
+                              <span class="adm-camada-meta">
+                                <span>v1.2</span>
+                              </span>
+                            </div>
+                            <span class="adm-camada-situacao"><span class="adm-chip adm-chip--neutro">Autônoma</span></span>
+                          </li>
+                        </ul>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <!-- Lado Direito: Detalhe da Camada Selecionada (Talhões) -->
+                  <div class="adm-workspace-detalhe">
+                    <div class="adm-detalhe-header">
+                      <div>
+                        <h2>Talhões</h2>
+                        <p class="adm-detalhe-meta">Mapa: Operacional · ID 5 · Versão 2.5 · Atualizada em 20/11/2026 08:05</p>
+                      </div>
+                      <div class="adm-detalhe-badges">
+                        <span class="adm-badge adm-badge--base" title="Base central — atualizada todo dia pela automação">🏠 Base central (automação diária)</span>
+                      </div>
+                    </div>
+
+                    <div class="adm-abas-editor" role="tablist">
+                      <button role="tab" aria-selected="true" class="adm-aba-editor-btn ativo">Arquivo e nome</button>
+                      <button role="tab" aria-selected="false" class="adm-aba-editor-btn">Estilo</button>
+                      <button role="tab" aria-selected="false" class="adm-aba-editor-btn">Atributos</button>
+                    </div>
+
+                    <!-- ABA ARQUIVO E NOME -->
+                    <div class="adm-secao-editor" role="tabpanel">
+                      <div class="adm-grupo-campo">
+                        <label>Nome da camada</label>
+                        <input type="text" value="Talhões" placeholder="Nome exibido no mapa">
+                      </div>
+                      <div class="adm-grupo-campo">
+                        <label>Versão</label>
+                        <input type="text" value="2.5" placeholder="Ex: 1.0, 2.1, 3.0">
+                      </div>
+                      <div class="adm-grupo-campo">
+                        <label>Categoria</label>
+                        <select>
+                          <option value="talhoes" selected>Talhões</option>
+                          <option value="limites">Limites</option>
+                          <option value="voos">Apontamento de voo</option>
+                          <option value="excedente">Plantio excedente</option>
+                          <option value="outras">Outras</option>
+                        </select>
+                      </div>
+
+                      <hr style="border:none; border-top:1px solid var(--adm-linha); margin:16px 0;">
+
+                      <div class="adm-grupo-campo">
+                        <label>Arquivo .pmtiles</label>
+                        <div class="adm-upload-area" ondragover="dragOver(event)" ondragleave="dragLeave(event)" ondrop="dropFile(event)">
+                          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--text-muted); margin-bottom:12px;" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                          <p style="margin:0 0 8px; font-weight:500;">Arraste um .pmtiles ou .zip (shapefile) aqui</p>
+                          <p class="adm-suave" style="margin:0;">ou clique para selecionar</p>
+                          <input type="file" accept=".pmtiles,.zip" onchange="handleFileSelect(this)">
+                        </div>
+                        <p class="adm-suave" style="font-size:12px; margin-top:8px;">Arquivo atual: <strong>talhoes-operacional-v2.5.pmtiles</strong> · 20.5 MB · enviado em 20/11/2026 08:05</p>
+                      </div>
+
+                      <div class="adm-acoes-form">
+                        <button class="botao botao-acao-primario">Salvar alterações</button>
+                      </div>
+                    </div>
+
+                    <!-- ABA ESTILO (resumida) -->
+                    <div class="adm-secao-editor" role="tabpanel" hidden>
+                      <fieldset class="adm-grupo-campo">
+                        <legend style="font-size:13px; font-weight:600; margin-bottom:8px;">Tipo de desenho</legend>
+                        <div class="adm-tipo-desenho">
+                          <label class="adm-tipo-desenho-opcao selecionado">
+                            <input type="radio" name="tipoDesenho" value="ambos" checked>
+                            <svg class="adm-tipo-desenho-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6v6H9z"/></svg>
+                            <span class="adm-tipo-desenho-label">Preenchimento + Contorno</span>
+                            <span class="adm-tipo-desenho-desc">Mostra ambos (padrão para talhões)</span>
+                          </label>
+                          <label class="adm-tipo-desenho-opcao">
+                            <input type="radio" name="tipoDesenho" value="preenchimento">
+                            <svg class="adm-tipo-desenho-icone" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+                            <span class="adm-tipo-desenho-label">Só preenchimento</span>
+                            <span class="adm-tipo-desenho-desc">Sem contorno visível</span>
+                          </label>
+                          <label class="adm-tipo-desenho-opcao">
+                            <input type="radio" name="tipoDesenho" value="contorno">
+                            <svg class="adm-tipo-desenho-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+                            <span class="adm-tipo-desenho-label">Só contorno</span>
+                            <span class="adm-tipo-desenho-desc">Linha fina, sem preenchimento</span>
+                          </label>
+                        </div>
+                      </fieldset>
+                      <p class="adm-suave" style="font-size:12px;">Configurações de preenchimento, contorno, rótulo e visibilidade por zoom...</p>
+                    </div>
+
+                    <!-- ABA ATRIBUTOS (resumida) -->
+                    <div class="adm-secao-editor" role="tabpanel" hidden>
+                      <div class="adm-acoes-atributos">
+                        <button class="botao botao-acao-secundario">Marcar todos</button>
+                        <button class="botao botao-acao-secundario">Ocultar todos</button>
+                      </div>
+                      <ul class="adm-lista-atributos" role="list">
+                        <li class="adm-atributo-linha" draggable="true">
+                          <span class="adm-atributo-drag" aria-hidden="true">⠿</span>
+                          <input type="checkbox" class="adm-atributo-visivel" checked>
+                          <span class="adm-atributo-campo">TALHAO</span>
+                          <input type="text" class="adm-atributo-rotulo" value="Talhão" placeholder="Rótulo personalizado">
+                          <span class="adm-atributo-original">(original: TALHAO)</span>
+                          <div class="adm-atributo-acoes"><button aria-label="Subir">↑</button><button aria-label="Descer">↓</button></div>
+                        </li>
+                        <li class="adm-atributo-linha" draggable="true">
+                          <span class="adm-atributo-drag" aria-hidden="true">⠿</span>
+                          <input type="checkbox" class="adm-atributo-visivel" checked>
+                          <span class="adm-atributo-campo">SECAO</span>
+                          <input type="text" class="adm-atributo-rotulo" value="Seção/Fazenda" placeholder="Rótulo personalizado">
+                          <span class="adm-atributo-original">(original: SECAO)</span>
+                          <div class="adm-atributo-acoes"><button aria-label="Subir">↑</button><button aria-label="Descer">↓</button></div>
+                        </li>
+                        <li class="adm-atributo-linha" draggable="true">
+                          <span class="adm-atributo-drag" aria-hidden="true">⠿</span>
+                          <input type="checkbox" class="adm-atributo-visivel" checked>
+                          <span class="adm-atributo-campo">DESC_SECAO</span>
+                          <input type="text" class="adm-atributo-rotulo" value="Nome da fazenda" placeholder="Rótulo personalizado">
+                          <span class="adm-atributo-original">(original: DESC_SECAO)</span>
+                          <div class="adm-atributo-acoes"><button aria-label="Subir">↑</button><button aria-label="Descer">↓</button></div>
+                        </li>
+                        <li class="adm-atributo-linha" draggable="true">
+                          <span class="adm-atributo-drag" aria-hidden="true">⠿</span>
+                          <input type="checkbox" class="adm-atributo-visivel">
+                          <span class="adm-atributo-campo">AREA</span>
+                          <input type="text" class="adm-atributo-rotulo" value="Área (ha)" placeholder="Rótulo personalizado">
+                          <span class="adm-atributo-original">(original: AREA)</span>
+                          <div class="adm-atributo-acoes"><button aria-label="Subir">↑</button><button aria-label="Descer">↓</button></div>
+                        </li>
+                        <li class="adm-atributo-linha" draggable="true">
+                          <span class="adm-atributo-drag" aria-hidden="true">⠿</span>
+                          <input type="checkbox" class="adm-atributo-visivel">
+                          <span class="adm-atributo-campo">VARIEDADE</span>
+                          <input type="text" class="adm-atributo-rotulo" value="Variedade" placeholder="Rótulo personalizado">
+                          <span class="adm-atributo-original">(original: VARIEDADE)</span>
+                          <div class="adm-atributo-acoes"><button aria-label="Subir">↑</button><button aria-label="Descer">↓</button></div>
+                        </li>
+                      </ul>
+                      <div class="adm-acoes-form">
+                        <button class="botao botao-acao-primario">Salvar atributos</button>
+                      </div>
+                    </div>
+
+                    <!-- HISTÓRICO DE VERSÕES -->
+                    <div class="adm-versoes">
+                      <h3 style="margin:0 0 12px; font-size:14px;">Versões anteriores (restauráveis)</h3>
+                      <ul class="adm-versoes-lista">
+                        <li class="adm-versao-item">
+                          <div class="adm-versao-info">
+                            <span class="adm-versao-numero">v2.4</span>
+                            <span class="adm-versao-data">15/11/2026 08:05 · Automação diária</span>
+                          </div>
+                          <div class="adm-versao-acoes">
+                            <button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Restaurar</button>
+                            <button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Baixar</button>
+                          </div>
+                        </li>
+                        <li class="adm-versao-item">
+                          <div class="adm-versao-info">
+                            <span class="adm-versao-numero">v2.3</span>
+                            <span class="adm-versao-data">10/11/2026 08:05 · Automação diária</span>
+                          </div>
+                          <div class="adm-versao-acoes">
+                            <button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Restaurar</button>
+                            <button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Baixar</button>
+                          </div>
+                        </li>
+                        <li class="adm-versao-item">
+                          <div class="adm-versao-info">
+                            <span class="adm-versao-numero">v2.2</span>
+                            <span class="adm-versao-data">05/11/2026 08:05 · Automação diária</span>
+                          </div>
+                          <div class="adm-versao-acoes">
+                            <button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Restaurar</button>
+                            <button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Baixar</button>
+                          </div>
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ESTADO 2: DESKTOP — Sem mapa selecionado (estado vazio)
+       ============================================================ -->
+  <section id="panel-desktop-sem-mapa" class="prototype-panel" role="tabpanel">
+    <span class="estado-badge estado-badge--desktop">Desktop • Nenhum mapa selecionado</span>
+    <div class="adm">
+      <nav class="adm-menu" aria-label="Administração">
+        <div class="adm-marca"><svg class="adm-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-11a6 6 0 0 1 12 0c0 5.7-6 11-6 11Z"/><circle cx="12" cy="10" r="2.2"/></svg><div><strong>GeoMap</strong><small>Administração</small></div></div>
+        <div class="adm-nav">
+          <a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Visão geral</span></a>
+          <a href="#" class="adm-item ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Mapas</span><span class="adm-selo">12</span></a>
+          <a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg><span>Usuários e grupos</span></a>
+          <a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 20v-6M12 20V4M18 20v-10"/></svg><span>Estatísticas</span></a>
+        </div>
+        <div class="adm-conta"><span class="adm-avatar">LA</span><div class="adm-conta-texto"><strong>Leo Malerbo</strong><small>Administrador</small></div><button class="adm-sair">Sair</button></div>
+      </nav>
+      <main class="adm-conteudo">
+        <header class="adm-cabecalho"><h1>Mapas</h1><p>12 mapas · 48 camadas · escolha um mapa para gerenciar camadas, acesso e detalhes</p></header>
+        <div class="adm-mestre-detalhe">
+          <section class="adm-mestre" aria-label="Lista de mapas">
+            <div class="adm-barra-lista"><input type="search" class="adm-busca" placeholder="Filtrar mapas" aria-label="Filtrar mapas"><button class="botao botao-acao-primario">+ Novo mapa</button></div>
+            <ul class="adm-lista-cartoes">
+              <li><button class="adm-cartao-mapa"><span class="adm-cartao-mapa-topo"><strong>Operacional</strong><span class="adm-etiqueta">Anotações</span></span><span class="adm-suave">Mapa base para uso diário em campo</span><span class="adm-cartao-mapa-rodape">6 camadas · Todos os grupos</span></button></li>
+              <li><button class="adm-cartao-mapa"><span class="adm-cartao-mapa-topo"><strong>Temático</strong></span><span class="adm-suave">Camadas por tema (solo, clima, etc.)</span><span class="adm-cartao-mapa-rodape">5 camadas · Agronomia</span></button></li>
+            </ul>
+          </section>
+          <section class="adm-detalhe" aria-label="Nenhum mapa selecionado">
+            <div class="adm-cartao" style="height:100%; display:flex; align-items:center; justify-content:center;">
+              <p class="adm-vazio"><svg class="adm-icone-vazio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> Escolha um mapa na lista para ver camadas, acesso e detalhes</p>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ESTADO 3: MOBILE — Mapa selecionado (gaveta aberta)
+       ============================================================ -->
+  <section id="panel-mobile-com-mapa" class="prototype-panel" role="tabpanel">
+    <span class="estado-badge estado-badge--mobile">Mobile (≤900px) • Mapa "Operacional" selecionado • Gaveta lateral aberta</span>
+    <div class="adm">
+      <div class="adm-fundo-menu visivel" aria-hidden="true"></div>
+      <nav class="adm-menu aberto" aria-label="Administração">
+        <div class="adm-marca"><svg class="adm-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-11a6 6 0 0 1 12 0c0 5.7-6 11-6 11Z"/><circle cx="12" cy="10" r="2.2"/></svg><div><strong>GeoMap</strong><small>Administração</small></div></div>
+        <div class="adm-nav">
+          <a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Visão geral</span></a>
+          <a href="#" class="adm-item ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Mapas</span><span class="adm-selo">12</span></a>
+          <a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg><span>Usuários e grupos</span></a>
+          <a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 20v-6M12 20V4M18 20v-10"/></svg><span>Estatísticas</span></a>
+        </div>
+        <div class="adm-conta"><span class="adm-avatar">LA</span><div class="adm-conta-texto"><strong>Leo Malerbo</strong><small>Administrador</small></div><button class="adm-sair">Sair</button></div>
+      </nav>
+      <main class="adm-conteudo">
+        <header class="adm-topo-celular"><button class="adm-botao-menu" aria-label="Fechar menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button><strong>Operacional</strong></header>
+        <header class="adm-cabecalho"><h1>Operacional</h1><p>6 camadas · Todos os grupos</p></header>
+        <div class="adm-mestre-detalhe">
+          <section class="adm-mestre" aria-label="Lista de mapas" style="display:none;">
+            <div class="adm-barra-lista"><input type="search" class="adm-busca" placeholder="Filtrar mapas"><button class="botao botao-acao-primario">+ Novo mapa</button></div>
+            <ul class="adm-lista-cartoes"><li><button class="adm-cartao-mapa selecionado"><span class="adm-cartao-mapa-topo"><strong>Operacional</strong><span class="adm-etiqueta">Anotações</span></span><span class="adm-suave">Mapa base para uso diário em campo</span><span class="adm-cartao-mapa-rodape">6 camadas · Todos os grupos</span></button></li></ul>
+          </section>
+          <section class="adm-detalhe" aria-label="Mapa Operacional">
+            <div class="adm-cartao adm-painel-mapa">
+              <div class="adm-painel-titulo"><div><h2>Operacional</h2><p class="adm-suave">6 camadas · Todos os grupos</p></div><a href="#" class="botao botao-acao-secundario adm-link-botao">Abrir no mapa</a></div>
+              <div class="segmentado adm-abas" role="tablist"><button role="tab" aria-selected="true" class="ativo">Camadas</button><button role="tab" aria-selected="false">Acesso</button><button role="tab" aria-selected="false">Detalhes</button></div>
+              <div class="adm-aba" role="tabpanel">
+                <div class="adm-workspace-camadas" style="grid-template-columns:1fr;">
+                  <div class="adm-workspace-lista" style="position:static; max-height:none;">
+                    <div class="adm-workspace-lista-header"><h3>Camadas do "Operacional"</h3><select class="adm-filtro-mapa"><option value="operacional" selected>Operacional (6)</option><option value="todos">Todos os mapas (48)</option></select><button class="botao botao-acao-primario adm-btn-nova-camada">+ Nova camada</button></div>
+                    <ul class="adm-grupos-mapa" role="tree">
+                      <li class="adm-grupo-mapa" aria-expanded="true"><div class="adm-grupo-mapa-header" onclick="toggleGrupo(this)"><svg class="adm-grupo-mapa-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg><span class="adm-grupo-mapa-titulo"><strong>Operacional</strong><span class="adm-grupo-mapa-count">6 camadas</span></span></div><ul class="adm-grupo-mapa-camadas" role="group">
+                        <li class="adm-camada-item selecionado"><svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 9"/></svg><div class="adm-camada-info"><span class="adm-camada-nome">Talhões</span><span class="adm-camada-meta"><span class="adm-badge adm-badge--base">🏠 Base central</span><span>v2.5</span></span></div><span class="adm-camada-situacao"><span class="adm-chip adm-chip--alerta">Atrasada · 2 dias</span></span></li>
+                        <li class="adm-camada-item"><svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/></svg><div class="adm-camada-info"><span class="adm-camada-nome">Limites</span><span class="adm-camada-meta"><span class="adm-badge adm-badge--base">🏠 Base central</span><span>v1.8</span></span></div><span class="adm-camada-situacao"><span class="adm-chip adm-chip--ok">Em dia</span></span></li>
+                        <li class="adm-camada-item"><svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 9"/></svg><div class="adm-camada-info"><span class="adm-camada-nome">Talhões (Temático)</span><span class="adm-camada-meta"><span class="adm-badge adm-badge--espelho-base">🔗 Espelho da base</span><span>v2.5</span></span></div><span class="adm-camada-situacao"><span class="adm-chip adm-chip--ok">Sincronizado</span></span></li>
+                      </ul></li>
+                    </ul>
+                  </div>
+                  <div class="adm-workspace-detalhe">
+                    <div class="adm-detalhe-header"><div><h2>Talhões</h2><p class="adm-detalhe-meta">Mapa: Operacional · ID 5 · v2.5</p></div><div class="adm-detalhe-badges"><span class="adm-badge adm-badge--base">🏠 Base central (automação diária)</span></div></div>
+                    <div class="adm-abas-editor" role="tablist"><button role="tab" class="adm-aba-editor-btn ativo">Arquivo e nome</button><button role="tab" class="adm-aba-editor-btn">Estilo</button><button role="tab" class="adm-aba-editor-btn">Atributos</button></div>
+                    <div class="adm-secao-editor" role="tabpanel"><p class="adm-suave">Detalhe da camada Talhões (base central)...</p></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ESTADO 4: MOBILE — Sem mapa (gaveta fechada, barra topo)
+       ============================================================ -->
+  <section id="panel-mobile-sem-mapa" class="prototype-panel" role="tabpanel">
+    <span class="estado-badge estado-badge--mobile">Mobile • Nenhum mapa • Barra topo com botão menu</span>
+    <div class="adm">
+      <div class="adm-fundo-menu" aria-hidden="true"></div>
+      <nav class="adm-menu" aria-label="Administração"><div class="adm-marca"><svg class="adm-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-11a6 6 0 0 1 12 0c0 5.7-6 11-6 11Z"/><circle cx="12" cy="10" r="2.2"/></svg><div><strong>GeoMap</strong><small>Administração</small></div></div><div class="adm-nav"><a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Visão geral</span></a><a href="#" class="adm-item ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Mapas</span><span class="adm-selo">12</span></a><a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg><span>Usuários e grupos</span></a><a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 20v-6M12 20V4M18 20v-10"/></svg><span>Estatísticas</span></a></div><div class="adm-conta"><span class="adm-avatar">LA</span><div class="adm-conta-texto"><strong>Leo Malerbo</strong><small>Administrador</small></div><button class="adm-sair">Sair</button></div></nav>
+      <main class="adm-conteudo">
+        <header class="adm-topo-celular"><button class="adm-botao-menu" aria-label="Abrir menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><strong>Mapas</strong></header>
+        <header class="adm-cabecalho"><h1>Mapas</h1><p>12 mapas · 48 camadas · escolha um mapa para gerenciar camadas, acesso e detalhes</p></header>
+        <div class="adm-mestre-detalhe">
+          <section class="adm-mestre" style="display:none;"><div class="adm-barra-lista"><input type="search" class="adm-busca" placeholder="Filtrar mapas"><button class="botao botao-acao-primario">+ Novo mapa</button></div><ul class="adm-lista-cartoes"><li><button class="adm-cartao-mapa"><span class="adm-cartao-mapa-topo"><strong>Operacional</strong><span class="adm-etiqueta">Anotações</span></span><span class="adm-suave">Mapa base para uso diário em campo</span><span class="adm-cartao-mapa-rodape">6 camadas · Todos os grupos</span></button></li></ul></section>
+          <section class="adm-detalhe"><div class="adm-cartao" style="height:100%; display:flex; align-items:center; justify-content:center;"><p class="adm-vazio"><svg class="adm-icone-vazio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> Escolha um mapa na lista</p></div></section>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ESTADO 5: Camada sem mapa (filtro "Todos os mapas")
+       ============================================================ -->
+  <section id="panel-empty-camada" class="prototype-panel" role="tabpanel">
+    <span class="estado-badge estado-badge--empty">Desktop • Filtro "Todos os mapas" • Camada autônoma selecionada</span>
+    <div class="adm">
+      <nav class="adm-menu" aria-label="Administração"><div class="adm-marca"><svg class="adm-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-11a6 6 0 0 1 12 0c0 5.7-6 11-6 11Z"/><circle cx="12" cy="10" r="2.2"/></svg><div><strong>GeoMap</strong><small>Administração</small></div></div><div class="adm-nav"><a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg><span>Visão geral</span></a><a href="#" class="adm-item ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Mapas</span><span class="adm-selo">12</span></a><a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg><span>Usuários e grupos</span></a><a href="#" class="adm-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 20v-6M12 20V4M18 20v-10"/></svg><span>Estatísticas</span></a></div><div class="adm-conta"><span class="adm-avatar">LA</span><div class="adm-conta-texto"><strong>Leo Malerbo</strong><small>Administrador</small></div><button class="adm-sair">Sair</button></div></nav>
+      <main class="adm-conteudo">
+        <header class="adm-cabecalho"><h1>Mapas</h1><p>12 mapas · 48 camadas · filtro: Todos os mapas</p></header>
+        <div class="adm-mestre-detalhe">
+          <section class="adm-mestre" aria-label="Lista de mapas"><div class="adm-barra-lista"><input type="search" class="adm-busca" placeholder="Filtrar mapas"><button class="botao botao-acao-primario">+ Novo mapa</button></div><ul class="adm-lista-cartoes"><li><button class="adm-cartao-mapa"><span class="adm-cartao-mapa-topo"><strong>Operacional</strong><span class="adm-etiqueta">Anotações</span></span><span class="adm-suave">Mapa base para uso diário em campo</span><span class="adm-cartao-mapa-rodape">6 camadas · Todos os grupos</span></button></li></ul></section>
+          <section class="adm-detalhe" aria-label="Camada Malhas Viárias (autônoma)">
+            <div class="adm-cartao adm-painel-mapa">
+              <div class="adm-painel-titulo"><div><h2>Malhas Viárias</h2><p class="adm-suave">Mapa: Operacional · ID 42 · v1.0</p></div></div>
+              <div class="segmentado adm-abas" role="tablist"><button role="tab" aria-selected="true" class="ativo">Camadas</button><button role="tab" aria-selected="false">Acesso</button><button role="tab" aria-selected="false">Detalhes</button></div>
+              <div class="adm-aba" role="tabpanel">
+                <div class="adm-workspace-camadas">
+                  <div class="adm-workspace-lista"><div class="adm-workspace-lista-header"><h3>Camadas (filtro: Todos os mapas)</h3><select class="adm-filtro-mapa"><option value="todos" selected>Todos os mapas (48)</option><option value="operacional">Operacional (6)</option></select><button class="botao botao-acao-primario adm-btn-nova-camada">+ Nova camada</button></div><ul class="adm-grupos-mapa"><li class="adm-grupo-mapa" aria-expanded="true"><div class="adm-grupo-mapa-header"><svg class="adm-grupo-mapa-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg><span class="adm-grupo-mapa-titulo"><strong>Operacional</strong><span class="adm-grupo-mapa-count">6 camadas</span></span></div><ul class="adm-grupo-mapa-camadas"><li class="adm-camada-item"><svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 9"/></svg><div class="adm-camada-info"><span class="adm-camada-nome">Talhões</span><span class="adm-camada-meta"><span class="adm-badge adm-badge--base">🏠 Base central</span><span>v2.5</span></span></div></li><li class="adm-camada-item selecionado"><svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/></svg><div class="adm-camada-info"><span class="adm-camada-nome">Malhas Viárias</span><span class="adm-camada-meta"><span>v1.0</span></span></div><span class="adm-camada-situacao"><span class="adm-chip adm-chip--neutro">Autônoma</span></span></li></ul></li></ul></div>
+                  <div class="adm-workspace-detalhe">
+                    <div class="adm-detalhe-header"><div><h2>Malhas Viárias</h2><p class="adm-detalhe-meta">Mapa: Operacional · ID 42 · Versão 1.0</p></div><div class="adm-detalhe-badges"></div></div>
+                    <div class="adm-abas-editor" role="tablist"><button role="tab" class="adm-aba-editor-btn ativo">Arquivo e nome</button><button role="tab" class="adm-aba-editor-btn">Estilo</button><button role="tab" class="adm-aba-editor-btn">Atributos</button></div>
+                    <div class="adm-secao-editor" role="tabpanel">
+                      <div class="adm-grupo-campo"><label>Nome da camada</label><input type="text" value="Malhas Viárias"></div>
+                      <div class="adm-grupo-campo"><label>Versão</label><input type="text" value="1.0"></div>
+                      <div class="adm-grupo-campo"><label>Categoria</label><select><option value="outras" selected>Outras</option></select></div>
+                      <hr style="border:none; border-top:1px solid var(--adm-linha); margin:16px 0;">
+                      <div class="adm-grupo-campo"><label>Arquivo .pmtiles</label><div class="adm-upload-area"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--text-muted); margin-bottom:12px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><p style="margin:0 0 8px; font-weight:500;">Arraste um .pmtiles ou .zip aqui</p><input type="file" accept=".pmtiles,.zip"></div></div>
+                      <div class="adm-acoes-form"><button class="botao botao-acao-primario">Salvar</button></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ESTADO 6: Espelho da base central — Banner informativo
+       ============================================================ -->
+  <section id="panel-espelho-base" class="prototype-panel" role="tabpanel">
+    <span class="estado-badge estado-badge--desktop">Desktop • Camada espelho da base central (Talhões - Temático)</span>
+    <div class="adm">
+      <nav class="adm-menu" aria-label="Administração"><div class="adm-marca"><svg class="adm-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-11a6 6 0 0 1 12 0c0 5.7-6 11-6 11Z"/><circle cx="12" cy="10" r="2.2"/></svg><div><strong>GeoMap</strong><small>Administração</small></div></div><div class="adm-nav"><a href="#" class="adm-item ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Mapas</span><span class="adm-selo">12</span></a></div><div class="adm-conta"><span class="adm-avatar">LA</span><div class="adm-conta-texto"><strong>Leo Malerbo</strong><small>Administrador</small></div><button class="adm-sair">Sair</button></div></nav>
+      <main class="adm-conteudo">
+        <header class="adm-cabecalho"><h1>Mapas</h1><p>Mapa: Temático · Camada: Talhões (espelho)</p></header>
+        <div class="adm-mestre-detalhe">
+          <section class="adm-mestre" style="display:none;"></section>
+          <section class="adm-detalhe">
+            <div class="adm-cartao adm-painel-mapa">
+              <div class="adm-painel-titulo"><div><h2>Temático</h2><p class="adm-suave">5 camadas · Agronomia</p></div></div>
+              <div class="segmentado adm-abas"><button role="tab" class="ativo">Camadas</button><button role="tab">Acesso</button><button role="tab">Detalhes</button></div>
+              <div class="adm-aba">
+                <div class="adm-workspace-camadas">
+                  <div class="adm-workspace-lista"><div class="adm-workspace-lista-header"><h3>Camadas do "Temático"</h3><select class="adm-filtro-mapa"><option value="tematico" selected>Temático (5)</option><option value="todos">Todos os mapas (48)</option></select></div><ul class="adm-grupos-mapa"><li class="adm-grupo-mapa" aria-expanded="true"><div class="adm-grupo-mapa-header"><svg class="adm-grupo-mapa-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg><span class="adm-grupo-mapa-titulo"><strong>Temático</strong><span class="adm-grupo-mapa-count">5 camadas</span></span></div><ul class="adm-grupo-mapa-camadas"><li class="adm-camada-item selecionado"><svg class="adm-camada-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 9"/></svg><div class="adm-camada-info"><span class="adm-camada-nome">Talhões</span><span class="adm-camada-meta"><span class="adm-badge adm-badge--espelho-base">🔗 Espelho da base central</span><span>v2.5</span></span></div></li></ul></li></ul></div>
+                  <div class="adm-workspace-detalhe">
+                    <div class="adm-detalhe-header"><div><h2>Talhões</h2><p class="adm-detalhe-meta">Mapa: Temático · ID 25 · v2.5 · Origem: Talhões (Operacional) ID 5</p></div><div class="adm-detalhe-badges"><span class="adm-badge adm-badge--espelho-base">🔗 Espelho da base central</span></div></div>
+
+                    <!-- BANNER ESPELHO - NOVO -->
+                    <div class="adm-banner-espelho" role="status">
+                      <svg class="adm-banner-espelho.icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+                      <div class="adm-banner-espelho-texto">
+                        <strong>🏠 Camada espelho da base central (sincronizada)</strong>
+                        Acompanha automaticamente: <strong>Talhões</strong> (mapa "Operacional") · v2.5
+                        <br><br>
+                        🏠 Esta é a base central (Talhões/Limites do mapa Operacional) — atualizada todo dia pela automação.
+                        <br><br>
+                        <a href="#" class="adm-link-forte">Desvincular espelho</a>
+                      </div>
+                    </div>
+
+                    <div class="adm-abas-editor" role="tablist"><button role="tab" class="adm-aba-editor-btn ativo">Arquivo e nome</button><button role="tab" class="adm-aba-editor-btn">Estilo</button><button role="tab" class="adm-aba-editor-btn">Atributos</button></div>
+                    <div class="adm-secao-editor" role="tabpanel">
+                      <p class="adm-suave">Esta camada é um espelho — o arquivo, estilo e atributos vêm da base central.<br>Edite a base central (Talhões no mapa Operacional) para alterar esta camada.</p>
+                      <div class="adm-acoes-form"><button class="botao botao-acao-secundario" disabled>Salvar (não disponível para espelhos)</button></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       ESTADO 7: Histórico de versões
+       ============================================================ -->
+  <section id="panel-versoes" class="prototype-panel" role="tabpanel">
+    <span class="estado-badge estado-badge--desktop">Desktop • Histórico de versões da camada Talhões (base central)</span>
+    <div class="adm">
+      <nav class="adm-menu" aria-label="Administração"><div class="adm-marca"><svg class="adm-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-11a6 6 0 0 1 12 0c0 5.7-6 11-6 11Z"/><circle cx="12" cy="10" r="2.2"/></svg><div><strong>GeoMap</strong><small>Administração</small></div></div><div class="adm-nav"><a href="#" class="adm-item ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Mapas</span><span class="adm-selo">12</span></a></div><div class="adm-conta"><span class="adm-avatar">LA</span><div class="adm-conta-texto"><strong>Leo Malerbo</strong><small>Administrador</small></div><button class="adm-sair">Sair</button></div></nav>
+      <main class="adm-conteudo">
+        <header class="adm-cabecalho"><h1>Mapas</h1><p>Camada Talhões (Operacional) — Versões anteriores</p></header>
+        <div class="adm-mestre-detalhe">
+          <section class="adm-mestre" style="display:none;"></section>
+          <section class="adm-detalhe">
+            <div class="adm-cartao adm-painel-mapa" style="max-height:80vh; overflow-y:auto;">
+              <div class="adm-painel-titulo"><div><h2>Talhões — Versões anteriores</h2><p class="adm-suave">Base central · Automação diária · 3 versões guardadas (máx. 3)</p></div></div>
+              <div class="adm-versoes" style="border-top:none; padding-top:0; margin-top:0;">
+                <ul class="adm-versoes-lista">
+                  <li class="adm-versao-item"><div class="adm-versao-info"><span class="adm-versao-numero">v2.5 (atual)</span><span class="adm-versao-data">20/11/2026 08:05 · Automação diária</span></div><div class="adm-versao-acoes"><span class="adm-chip adm-chip--ok">Ativa</span></div></li>
+                  <li class="adm-versao-item"><div class="adm-versao-info"><span class="adm-versao-numero">v2.4</span><span class="adm-versao-data">15/11/2026 08:05 · Automação diária</span></div><div class="adm-versao-acoes"><button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Restaurar</button><button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Baixar</button></div></li>
+                  <li class="adm-versao-item"><div class="adm-versao-info"><span class="adm-versao-numero">v2.3</span><span class="adm-versao-data">10/11/2026 08:05 · Automação diária</span></div><div class="adm-versao-acoes"><button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Restaurar</button><button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Baixar</button></div></li>
+                  <li class="adm-versao-item"><div class="adm-versao-info"><span class="adm-versao-numero">v2.2</span><span class="adm-versao-data">05/11/2026 08:05 · Automação diária</span></div><div class="adm-versao-acoes"><button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Restaurar</button><button class="botao botao-acao-secundario" style="padding:6px 12px; font-size:12px;">Baixar</button></div></li>
+                </ul>
+                <p class="adm-suave" style="margin-top:16px; font-size:12px;">Ao restaurar, a versão atual vira backup e a versão escolhida torna-se a nova atual. Aparelhos sincronizam no próximo ciclo.</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <script>
+    // Protótipo: navegação entre estados
+    function showPanel(id) {
+      document.querySelectorAll('.prototype-panel').forEach(p => p.classList.remove('ativo'));
+      document.querySelectorAll('.prototype-nav button').forEach(b => b.classList.remove('ativo'));
+      document.getElementById('panel-' + id).classList.add('ativo');
+      event.target.classList.add('ativo');
+    }
+
+    // Toggle grupo de mapa
+    function toggleGrupo(header) {
+      const grupo = header.closest('.adm-grupo-mapa');
+      const expanded = grupo.getAttribute('aria-expanded') === 'true';
+      grupo.setAttribute('aria-expanded', !expanded);
+    }
+
+    // Selecionar camada (simulação visual)
+    function selectCamada(id) {
+      document.querySelectorAll('.adm-camada-item').forEach(item => item.classList.remove('selecionado'));
+      document.querySelector('[data-camada="' + id + '"]')?.classList.add('selecionado');
+    }
+
+    // Drag & drop upload area
+    function dragOver(e) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+    function dragLeave(e) { e.currentTarget.classList.remove('drag-over'); }
+    function dropFile(e) { e.preventDefault(); e.currentTarget.classList.remove('drag-over'); alert('Arquivo(s) recebido(s): ' + Array.from(e.dataTransfer.files).map(f => f.name).join(', ')); }
+    function handleFileSelect(input) { if (input.files.length) alert('Selecionado: ' + Array.from(input.files).map(f => f.name).join(', ')); }
+
+    // Abas do editor (simulação)
+    document.querySelectorAll('.adm-aba-editor-btn').forEach(btn => {
+      btn.addEventListener('click', function() {
+        const panel = this.closest('.adm-workspace-detalhe');
+        panel.querySelectorAll('.adm-aba-editor-btn').forEach(b => b.classList.remove('ativo'));
+        panel.querySelectorAll('[role="tabpanel"]').forEach(p => p.hidden = true);
+        this.classList.add('ativo');
+        const index = Array.from(this.parentNode.children).indexOf(this);
+        panel.querySelectorAll('[role="tabpanel"]')[index]?.hidden = false;
+      });
+    });
+
+    // Mobile menu toggle (para demonstração)
+    document.querySelectorAll('.adm-botao-menu').forEach(btn => {
+      btn.addEventListener('click', function() {
+        const menu = document.querySelector('.adm-menu');
+        const fundo = document.querySelector('.adm-fundo-menu');
+        if (menu && fundo) {
+          const isOpen = menu.classList.toggle('aberto');
+          fundo.classList.toggle('visivel', isOpen);
+        }
+      });
+    });
+    document.querySelectorAll('.adm-fundo-menu').forEach(f => {
+      f.addEventListener('click', () => {
+        document.querySelector('.adm-menu')?.classList.remove('aberto');
+        f.classList.remove('visivel');
+      });
+    });
+  </script>
+</body>
+</html>
