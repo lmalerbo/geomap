@@ -6,7 +6,7 @@ import { useAuth } from "./AuthContext.jsx";
 const JobsContext = createContext(null);
 
 // localStorage (não sessionStorage/state) de propósito: sobrevive a reload
-// e a navegar pra outra tela — sem isso, um job criado em /admin/camadas
+// e a navegar pra outra tela — sem isso, um job criado na aba Camadas de /admin/mapas
 // "some" da UI assim que o usuário sai da tela ou recarrega a página, mesmo
 // continuando rodando normalmente no backend (fire-and-forget). Simplificação
 // aceita: a chave é por navegador, não por usuário — em uso normal (cada
@@ -25,13 +25,13 @@ function lerJobsSalvos() {
 }
 
 // Provider montado uma vez em App.jsx, fora das <Routes> — ao contrário do
-// polling que antes vivia dentro de AdminCamadas.jsx (morria ao trocar de
+// polling que antes vivia dentro de WorkspaceCamadas.jsx (morria ao trocar de
 // tela), este componente nunca desmonta durante a navegação, só no logout.
 export function JobsProvider({ children }) {
   const { sessao } = useAuth();
   const [jobsPendentes, setJobsPendentes] = useState(() => lerJobsSalvos());
   // Últimos jobs concluídos/com erro (não só os "processando") — permite
-  // que uma tela específica (ex: AdminCamadas) reaja ao resultado de um job
+  // que uma tela específica (ex: WorkspaceCamadas) reaja ao resultado de um job
   // que ELA disparou, sem duplicar o polling; o toast abaixo é o aviso
   // genérico que aparece não importa qual tela está aberta.
   const [resultadosRecentes, setResultadosRecentes] = useState([]);
@@ -67,7 +67,7 @@ export function JobsProvider({ children }) {
   );
 
   // `job`: { jobId, rotulo, inicio, tipo, camadaId, versao } — o início (Date.now())
-  // deixa o voo de AdminCamadas continuar de onde estava ao sair e voltar.
+  // deixa o voo de WorkspaceCamadas continuar de onde estava ao sair e voltar.
   const acompanharJob = useCallback(
     (job) => {
       const { jobId, rotulo } = job;

@@ -264,7 +264,7 @@ function ConteudoVisaoGeral({ resumo }) {
         <section className="adm-cartao adm-tabela-camadas" aria-label="Atualização das camadas">
           <div className="adm-cartao-titulo">
             <h2>Atualização das camadas</h2>
-            <Link to="/admin/camadas">Abrir Camadas →</Link>
+            <Link to="/admin/mapas">Abrir Mapas →</Link>
           </div>
           <div className="adm-tabela" role="table">
             <div className="adm-tabela-cabecalho" role="row">

@@ -5804,8 +5804,15 @@ input[type="file"]::file-selector-button:hover {
   margin-bottom: 0;
 }
 
-/* Telas médias: prévia e versões sobem pra cima do editor. */
-@media (max-width: 1320px) {
+/* Área estreita: prévia e versões sobem pra cima do editor. Pela largura da
+   própria área (container), não da tela: na aba Camadas de Mapas ela muda
+   quando a lista de mapas abre ou recolhe. 1016px = a área numa tela de
+   1320px com o menu do admin (240) e as margens da página (64). */
+.adm-camadas {
+  container: camadas / inline-size;
+}
+
+@container camadas (max-width: 1015px) {
   .adm-camadas-grade {
     grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
     grid-template-areas:
@@ -5835,9 +5842,13 @@ input[type="file"]::file-selector-button:hover {
     max-height: none;
   }
 
-  /* Um de cada vez: com uma camada escolhida, some a lista. */
+  /* Um de cada vez: com uma camada escolhida, some a lista. E também o
+     título, as abas e o "← Mapas" do mapa: só fica o "← Camadas". */
   .adm-camadas--detalhe .adm-camadas-lista,
-  .adm-camadas--detalhe .adm-cabecalho {
+  .adm-painel-mapa:has(.adm-camadas--detalhe) > .adm-voltar-lista,
+  .adm-painel-mapa:has(.adm-camadas--detalhe) > .adm-painel-titulo,
+  .adm-painel-mapa:has(.adm-camadas--detalhe) > .adm-abas,
+  .adm-mapas:has(.adm-camadas--detalhe) > .adm-cabecalho {
     display: none;
   }
 
@@ -5848,6 +5859,124 @@ input[type="file"]::file-selector-button:hover {
 
   .adm-previa {
     height: 300px;
+  }
+}
+
+/* --- Admin: aba Camadas dentro de Mapas (2026-12) --- */
+/* A lista de mapas recolhe para as três colunas de camadas caberem. */
+.adm-mestre-detalhe--recolhido {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.adm-mestre-detalhe--recolhido > .adm-mestre {
+  display: none;
+}
+
+/* O painel fica alto (editor da camada): preso no topo, o fim dele não
+   apareceria. A prévia, dentro, continua presa. */
+.adm-mapas--camadas .adm-detalhe {
+  position: static;
+}
+
+.adm-painel-titulo h2 {
+  margin: 0;
+}
+
+.adm-botao-lista-mapas {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.adm-camadas-lista-topo {
+  display: flex;
+  gap: 8px;
+}
+
+.adm-camadas-modo {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  min-height: 40px;
+  border: 1px solid var(--adm-borda);
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.adm-camadas-lista-topo > button {
+  flex-shrink: 0;
+}
+
+.adm-camadas-dica {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.adm-camadas-ordem {
+  list-style: none;
+  margin: 0;
+}
+
+.adm-camadas-ordem li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.adm-camadas-ordem li[draggable="true"] {
+  cursor: grab;
+}
+
+.adm-camadas-ordem li.arrastando {
+  opacity: 0.5;
+}
+
+.adm-camadas-ordem .item-selecionavel-camada {
+  flex: 1;
+  min-width: 0;
+}
+
+.adm-camadas-ordem .adm-alca {
+  width: 14px;
+  flex-shrink: 0;
+  text-align: center;
+}
+
+.adm-setas--empilhadas {
+  flex-direction: column;
+  gap: 0;
+  flex-shrink: 0;
+}
+
+.adm-setas--empilhadas button {
+  width: 28px;
+  height: 22px;
+  font-size: 13px;
+}
+
+.adm-camadas-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+
+.adm-camadas-item-meta .adm-chip {
+  font-size: 11px;
+}
+
+.info-item-camada strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .adm-botao-lista-mapas {
+    display: none;
   }
 }
 

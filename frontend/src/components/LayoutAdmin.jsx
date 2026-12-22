@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { buscarVisaoGeralAdmin } from "../lib/api.js";
 import { usePinsPendentes, sairDescartandoPins } from "../hooks/usePinsPendentes.js";
 import { useApontamentosNaFila } from "../hooks/useApontamentosNaFila.js";
-import { IconeMapas, IconeCamadas } from "./MenuLateral.jsx";
+import { IconeMapas } from "./MenuLateral.jsx";
 import { Esboco } from "./movimento/index.js";
 
 // Estrutura das telas de administração (redesenho, fase 5 — ver
@@ -72,7 +72,6 @@ export function iniciaisDoNome(nome) {
 const TITULOS = {
   "/admin": "Visão geral",
   "/admin/mapas": "Mapas",
-  "/admin/camadas": "Camadas",
   "/admin/usuarios": "Usuários e grupos",
   "/admin/estatisticas": "Estatísticas",
 };
@@ -115,8 +114,7 @@ export default function LayoutAdmin() {
 
   const itens = [
     { rota: "/admin", fim: true, rotulo: "Visão geral", Icone: IconeVisaoGeral, marca: atencao ? "ponto" : null },
-    { rota: "/admin/mapas", rotulo: "Mapas", Icone: IconeMapas, contagem: resumo?.totais.mapas },
-    { rota: "/admin/camadas", rotulo: "Camadas", Icone: IconeCamadas, alerta: auto?.atrasadas || null },
+    { rota: "/admin/mapas", rotulo: "Mapas", Icone: IconeMapas, contagem: resumo?.totais.mapas, alerta: auto?.atrasadas || null },
     { rota: "/admin/usuarios", rotulo: "Usuários e grupos", Icone: IconePessoas },
     { rota: "/admin/estatisticas", rotulo: "Estatísticas", Icone: IconeGrafico },
   ];
@@ -153,7 +151,11 @@ export default function LayoutAdmin() {
               <span className="adm-item-rotulo">{item.rotulo}</span>
               {item.marca === "ponto" && <span className="adm-ponto" aria-label="precisa de atenção" />}
               {item.alerta ? (
-                <span className="adm-selo adm-selo--alerta" aria-label={`${item.alerta} atrasadas`}>
+                <span
+                  className="adm-selo adm-selo--alerta"
+                  aria-label={`${item.alerta} ${item.alerta === 1 ? "camada atrasada" : "camadas atrasadas"}`}
+                  title={`${item.alerta} ${item.alerta === 1 ? "camada atrasada" : "camadas atrasadas"}`}
+                >
                   {item.alerta}
                 </span>
               ) : item.contagem != null ? (

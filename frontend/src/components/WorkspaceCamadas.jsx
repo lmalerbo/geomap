@@ -2,8 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { PMTiles } from "pmtiles";
 import {
-  listarCamadasAdmin,
-  listarMapasAdmin,
+  atualizarOrdemCamadasAdmin,
   enviarCamadaAdmin,
   atualizarArquivoCamadaAdmin,
   removerCamadaAdmin,
@@ -18,11 +17,11 @@ import {
   listarVersoesCamadaAdmin,
   restaurarVersaoCamadaAdmin,
 } from "../lib/api.js";
-import { useResumoAdmin } from "../components/LayoutAdmin.jsx";
+import { useResumoAdmin } from "./LayoutAdmin.jsx";
 import { BlobSource } from "../lib/pmtilesBlobSource.js";
 import { corDaCamada } from "../lib/paleta.js";
 import { TIPOS_VOO_EDITAVEIS, corTipoVoo } from "../lib/coresTiposVoo.js";
-import { Campo, Esboco, Voo, useOcupado } from "../components/movimento";
+import { Campo, Esboco, Voo, useOcupado } from "./movimento";
 import { textoConversao, pousoDoResultado, vooDoPalco } from "../lib/jobsConversao.js";
 import {
   normalizarEstiloConfig,
@@ -35,11 +34,11 @@ import {
 import { lerValoresUnicos, lerValoresUnicosCombinados, lerMinMax, detectarTipoGeometria } from "../lib/pmtilesValores.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useJobs } from "../context/JobsContext.jsx";
-import IconeEstadoVazio from "../components/IconeEstadoVazio.jsx";
+import IconeEstadoVazio from "./IconeEstadoVazio.jsx";
 import { importarComRecarga } from "../lib/versaoNova.js";
 
 // MapLibre só é baixado quando a prévia aparece de verdade.
-const PreviaCamada = lazy(importarComRecarga(() => import("../components/PreviaCamada.jsx")));
+const PreviaCamada = lazy(importarComRecarga(() => import("./PreviaCamada.jsx")));
 
 const ABAS_EDITOR = [
   { id: "estilo", rotulo: "Estilo" },
@@ -60,6 +59,14 @@ const SITUACAO_CAMADA = {
   erro: { rotulo: "Falhou na conversão", classe: "erro" },
   atualizando: { rotulo: "Atualizando…", classe: "andamento" },
   em_dia: { rotulo: "Automação em dia", classe: "ok" },
+};
+
+// Versão curta do chip, para a lista de camadas (coluna estreita).
+const SITUACAO_CURTA = {
+  atrasada: { rotulo: "Atrasada", classe: "alerta" },
+  erro: { rotulo: "Falhou", classe: "erro" },
+  atualizando: { rotulo: "Atualizando", classe: "andamento" },
+  em_dia: { rotulo: "Automação", classe: "ok" },
 };
 
 const CAMADA_ROTULOS = "rotulos";
@@ -87,30 +94,30 @@ function mesclarConfigAtributos(campos, salvos) {
 
 const FORM_UPLOAD_VAZIO = { nome: "", versao: "1.0", categoria: "", mapaId: "" };
 
-export default function AdminCamadas() {
+// Camadas de um mapa, dentro da aba Camadas da tela de Mapas (até 2026-12
+// era a tela /admin/camadas, com todas as camadas de todos os mapas). Três
+// colunas: lista (na ordem do mapa, com arrastar para ordenar) · prévia e
+// versões · editor. Os dados (mapas e camadas) vêm de AdminMapas, que monta
+// este componente com key={mapa.id}: trocar de mapa recomeça tudo do zero.
+// A URL guarda a camada escolhida (?camada=), a lista de todos os mapas
+// (?lista=todos) e o formulário de camada nova aberto (?nova=1).
+export default function WorkspaceCamadas({ mapa, mapas, camadas, setCamadas, recarregar, aoMudarSujo, aoAbrirCamada }) {
   const { sessao } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const { resumo, recarregarResumo } = useResumoAdmin();
 
-  const [camadas, setCamadas] = useState([]);
-  const [mapas, setMapas] = useState([]);
   const [erroLista, setErroLista] = useState(null);
-  // Quais seções (por mapaId) estão abertas — antes a lista era achatada
-  // (todas as camadas de todos os mapas juntas, distinguidas só por um
-  // subtítulo pequeno com o nome do mapa), o que virava uma bagunça com
-  // vários mapas tendo camadas de mesmo nome (ex: "Talhões" repetido 3x).
-  // Agrupado por mapa agora; chegando via "?mapaId=" (botão "Adicionar
-  // camada" em Gerenciar Mapas) só esse mapa abre, os outros começam
-  // recolhidos — senão todos abrem por padrão.
-  const [secoesAbertas, setSecoesAbertas] = useState(() => {
-    const mapaDaUrl = searchParams.get("mapaId");
-    return mapaDaUrl ? new Set([mapaDaUrl]) : null; // null = "todas abertas"
-  });
+  // "mapa": só as camadas deste mapa, na ordem dele. "todos": as camadas de
+  // todos os mapas, agrupadas por mapa (como a antiga tela de Camadas).
+  const [modoLista, setModoLista] = useState(() => (searchParams.get("lista") === "todos" ? "todos" : "mapa"));
+  // Quais seções (por mapaId) estão abertas na lista de todos os mapas: só
+  // a do mapa atual começa aberta.
+  const [secoesAbertas, setSecoesAbertas] = useState(() => new Set([String(mapa.id)]));
 
-  const [mostrarUpload, setMostrarUpload] = useState(searchParams.get("mapaId") != null);
+  const [mostrarUpload, setMostrarUpload] = useState(searchParams.get("nova") === "1");
   const [formUpload, setFormUpload] = useState({
     ...FORM_UPLOAD_VAZIO,
-    mapaId: searchParams.get("mapaId") || "",
+    mapaId: String(mapa.id),
   });
   const [arquivoUpload, setArquivoUpload] = useState([]);
   const [erroUpload, setErroUpload] = useState(null);
@@ -176,21 +183,11 @@ export default function AdminCamadas() {
   // lê o valor atual, não depende de re-render ter acontecido.
   const arrastandoIndiceRef = useRef(null);
 
+  // Recarrega mapas e camadas no pai (a contagem de camadas dos cartões de
+  // mapa também muda).
   function carregarCamadas() {
-    return listarCamadasAdmin(sessao.token).then(setCamadas);
+    return recarregar();
   }
-
-  // Esboço da lista até as camadas e os mapas chegarem.
-  const [listaCarregada, setListaCarregada] = useState(false);
-  useEffect(() => {
-    Promise.all([
-      carregarCamadas().catch((e) => setErroLista(e.message)),
-      listarMapasAdmin(sessao.token)
-        .then(setMapas)
-        .catch((e) => setErroLista(e.message)),
-    ]).finally(() => setListaCarregada(true));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessao.token]);
 
   // Criar/atualizar camada não trava mais esperando a conversão terminar
   // (pode levar minutos numa camada grande) — o polling em si e o toast de
@@ -217,7 +214,8 @@ export default function AdminCamadas() {
         );
         continue;
       }
-      carregarCamadas();
+      // A lista é recarregada pelo AdminMapas, que reage a todo job
+      // concluído (inclusive os disparados antes de trocar de mapa).
       if (tipo === "criar") setCamadaSelecionadaId(resultado.camadaId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -285,12 +283,12 @@ export default function AdminCamadas() {
   }, [camadas, mapas]);
 
   function secaoAberta(mapaId) {
-    return secoesAbertas === null || secoesAbertas.has(String(mapaId));
+    return secoesAbertas.has(String(mapaId));
   }
 
   function alternarSecao(mapaId) {
     setSecoesAbertas((atual) => {
-      const base = atual === null ? new Set(mapas.map((m) => String(m.id))) : new Set(atual);
+      const base = new Set(atual);
       const chave = String(mapaId);
       if (base.has(chave)) {
         base.delete(chave);
@@ -300,6 +298,75 @@ export default function AdminCamadas() {
       return base;
     });
   }
+
+  function mudarModoLista(modo) {
+    setModoLista(modo);
+    const p = new URLSearchParams(searchParams);
+    if (modo === "todos") p.set("lista", "todos");
+    else p.delete("lista");
+    setSearchParams(p, { replace: true });
+  }
+
+  function abrirUpload(abrir) {
+    setMostrarUpload(abrir);
+    const p = new URLSearchParams(searchParams);
+    if (abrir) p.set("nova", "1");
+    else p.delete("nova");
+    setSearchParams(p, { replace: true });
+  }
+
+  // Ordem das camadas deste mapa (de cima pra baixo no mapa). Guarda só os
+  // ids: renomear uma camada não apaga uma ordem ainda não salva. Volta à do
+  // servidor quando ela muda (salvou, entrou ou saiu camada).
+  const camadasDoMapa = useMemo(
+    () => camadas.filter((c) => c.mapa_id === mapa.id).sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0)),
+    [camadas, mapa.id]
+  );
+  const chaveOrdemServidor = camadasDoMapa.map((c) => c.id).join(",");
+  const [ordemIds, setOrdemIds] = useState(() => camadasDoMapa.map((c) => c.id));
+  useEffect(() => {
+    setOrdemIds(chaveOrdemServidor ? chaveOrdemServidor.split(",").map(Number) : []);
+  }, [chaveOrdemServidor]);
+  const camadaPorId = useMemo(() => new Map(camadas.map((c) => [c.id, c])), [camadas]);
+  const ordemCamadas = ordemIds.map((id) => camadaPorId.get(id)).filter(Boolean);
+  const ordemMudou = ordemIds.join(",") !== chaveOrdemServidor;
+  // Mapa com camada de voos: a ordem fica fixa (a de voos sempre por cima).
+  const temVoos = camadasDoMapa.some((c) => c.estilo_config?.tipoCamada === "voos");
+  const podeOrdenar = !temVoos && ordemCamadas.length > 1;
+  const [arrastandoOrdem, setArrastandoOrdem] = useState(null);
+  // Ref além do state: eventos de drag não garantem que o setState do
+  // dragstart já aplicou quando o drop chega (mesmo motivo dos atributos).
+  const arrastandoOrdemRef = useRef(null);
+  const botaoOrdem = useOcupado();
+
+  function moverNaOrdem(origem, destino) {
+    if (origem === destino || destino < 0 || destino >= ordemIds.length) return;
+    setOrdemIds((atual) => {
+      const nova = [...atual];
+      const [item] = nova.splice(origem, 1);
+      nova.splice(destino, 0, item);
+      return nova;
+    });
+  }
+
+  async function salvarOrdem() {
+    const fim = botaoOrdem.iniciar();
+    setErroLista(null);
+    try {
+      await atualizarOrdemCamadasAdmin(sessao.token, mapa.id, ordemIds);
+      await fim(true);
+      await carregarCamadas();
+    } catch (e) {
+      setErroLista(e.message);
+      fim(false);
+    }
+  }
+
+  // Avisa o pai (trocar de mapa ou de aba descarta a edição).
+  useEffect(() => {
+    aoMudarSujo?.(sujo || ordemMudou);
+  }, [sujo, ordemMudou, aoMudarSujo]);
+  useEffect(() => () => aoMudarSujo?.(false), [aoMudarSujo]);
 
   function atualizarFormUpload(campo, valor) {
     setFormUpload((atual) => ({ ...atual, [campo]: valor }));
@@ -311,10 +378,6 @@ export default function AdminCamadas() {
       setErroUpload("Selecione um .pmtiles ou os arquivos do shapefile (.shp/.dbf/.shx/.prj)");
       return;
     }
-    if (!formUpload.mapaId) {
-      setErroUpload("Selecione a qual mapa essa camada pertence");
-      return;
-    }
     setErroUpload(null);
     try {
       const { jobId } = await envioCamada.executar(
@@ -323,10 +386,10 @@ export default function AdminCamadas() {
       );
       const nomeCamada = formUpload.nome;
       const versao = formUpload.versao;
-      setFormUpload(FORM_UPLOAD_VAZIO);
+      setFormUpload({ ...FORM_UPLOAD_VAZIO, mapaId: String(mapa.id) });
       setArquivoUpload([]);
       document.getElementById("campo-arquivo-pmtiles").value = "";
-      setMostrarUpload(false);
+      abrirUpload(false);
       meusJobsRef.current.set(jobId, "criar");
       adicionarJob(jobId, nomeCamada, { tipo: "criar", versao });
     } catch (err) {
@@ -339,14 +402,24 @@ export default function AdminCamadas() {
   // como risco nas telas separadas de antes; existe agora que tudo fica
   // na mesma tela.
   function selecionarCamada(id) {
-    if (sujo && !window.confirm("Há alterações não salvas nesta camada — trocar mesmo assim?")) {
+    const camada = id == null ? null : camadas.find((c) => c.id === id);
+    const deOutroMapa = camada != null && camada.mapa_id !== mapa.id;
+    const aviso = deOutroMapa
+      ? "Há alterações não salvas neste mapa — abrir a camada de outro mapa mesmo assim?"
+      : "Há alterações não salvas nesta camada — trocar mesmo assim?";
+    if ((sujo || (deOutroMapa && ordemMudou)) && !window.confirm(aviso)) {
+      return;
+    }
+    // Camada de outro mapa (na lista de todos os mapas): o pai troca o mapa
+    // aberto e este componente recomeça já com ela escolhida.
+    if (deOutroMapa) {
+      aoAbrirCamada(camada.mapa_id, id);
       return;
     }
     setCamadaSelecionadaId(id);
     const p = new URLSearchParams(searchParams);
     if (id == null) p.delete("camada");
     else p.set("camada", String(id));
-    p.delete("mapaId");
     setSearchParams(p, { replace: true });
   }
 
@@ -871,22 +944,71 @@ export default function AdminCamadas() {
     }
   }
 
-  return (
-    <div className={`adm-pagina adm-camadas${camadaSelecionadaId != null ? " adm-camadas--detalhe" : ""}`}>
-      <header className="adm-cabecalho">
-        <div>
-          <h1>Camadas</h1>
-          <p>
-            {camadas.length} camadas em {mapas.length} mapas · escolha uma para ver a prévia e editar
-          </p>
-        </div>
-        <button type="button" className="botao-acao-primario" onClick={() => setMostrarUpload((v) => !v)}>
-          {mostrarUpload ? "Cancelar nova camada" : "+ Nova camada"}
-        </button>
-      </header>
+  const situacaoPorCamada = new Map((resumo?.automacao.camadas || []).map((c) => [c.id, c]));
 
+  // Um item da lista de camadas (nos dois modos): cor, nome, versão, papel
+  // (base central/espelho) e a situação da automação.
+  function botaoItemCamada(c) {
+    const sit = situacaoPorCamada.get(c.id);
+    const s = sit && SITUACAO_CURTA[sit.situacao];
+    const ativo = camadaSelecionadaId === c.id;
+    return (
+      <button
+        type="button"
+        className={`item-selecionavel-camada${ativo ? " item-selecionavel-camada--ativo" : ""}`}
+        onClick={() => selecionarCamada(c.id)}
+        aria-current={ativo ? "true" : undefined}
+      >
+        <span
+          className="swatch-camada"
+          style={{
+            backgroundColor: c.estilo_config?.preenchimento?.cor || c.estilo_config?.cor || corDaCamada(c.id),
+          }}
+          aria-hidden="true"
+        />
+        <span className="info-item-camada">
+          <strong>{c.nome}</strong>
+          <span className="adm-camadas-item-meta">
+            <span className="detalhe-mapa-admin">
+              v{c.versao}
+              {ehBaseCentral(c) && " · base central"}
+              {c.origem_id && " · espelho"}
+              {c.estilo_config?.tipoCamada === "voos" && " · voos"}
+            </span>
+            {s && (
+              <span className={`adm-chip adm-chip--${s.classe}`}>
+                {sit.situacao === "atrasada" ? `${s.rotulo} · ${sit.diasAtraso} d` : s.rotulo}
+              </span>
+            )}
+          </span>
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <div className={`adm-camadas${camadaSelecionadaId != null ? " adm-camadas--detalhe" : ""}`}>
       <div className="workspace-camadas adm-camadas-grade">
-        <aside className="lista-camadas-workspace adm-camadas-lista">
+        <aside className="lista-camadas-workspace adm-camadas-lista" aria-label="Camadas">
+          <div className="adm-camadas-lista-topo">
+            <select
+              className="adm-camadas-modo"
+              value={modoLista}
+              onChange={(e) => mudarModoLista(e.target.value)}
+              aria-label="Quais camadas mostrar"
+            >
+              <option value="mapa">Este mapa ({camadasDoMapa.length})</option>
+              <option value="todos">Todos os mapas ({camadas.length})</option>
+            </select>
+            <button
+              type="button"
+              className={mostrarUpload ? "botao-acao-secundario" : "botao-acao-primario"}
+              onClick={() => abrirUpload(!mostrarUpload)}
+              aria-expanded={mostrarUpload}
+            >
+              {mostrarUpload ? "Cancelar" : "+ Nova camada"}
+            </button>
+          </div>
 
           {erroLista && <p className="erro">{erroLista}</p>}
 
@@ -904,21 +1026,9 @@ export default function AdminCamadas() {
           {mostrarUpload && (
             <form onSubmit={enviarNovaCamada} className="cartao-form-admin form-upload-camada">
               {erroUpload && <p className="erro">{erroUpload}</p>}
-              <label className="campo-form-admin">
-                Mapa
-                <select
-                  value={formUpload.mapaId}
-                  onChange={(e) => atualizarFormUpload("mapaId", e.target.value)}
-                  required
-                >
-                  <option value="">Selecione…</option>
-                  {mapas.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.nome}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <p className="adm-suave adm-nota">
+                Nova camada em <strong>{mapa.nome}</strong>.
+              </p>
               <label className="campo-form-admin">
                 Nome
                 <input
@@ -968,65 +1078,116 @@ export default function AdminCamadas() {
             </form>
           )}
 
-          <Esboco carregando={!listaCarregada} className="lista-camadas-agrupada">
-            {gruposPorMapa.map((grupo) => (
-              <div key={grupo.mapaId} className="grupo-camadas-mapa">
-                <button
-                  type="button"
-                  className="cabecalho-grupo-camadas"
-                  onClick={() => alternarSecao(grupo.mapaId)}
-                  aria-expanded={secaoAberta(grupo.mapaId)}
-                >
-                  <span className={`seta-grupo-camadas${secaoAberta(grupo.mapaId) ? " aberta" : ""}`} aria-hidden="true">
-                    ▸
-                  </span>
-                  <strong>{grupo.nomeMapa}</strong>
-                  <span className="contagem-grupo-camadas">{grupo.camadas.length}</span>
-                </button>
-
-                {secaoAberta(grupo.mapaId) && (
-                  <ul className="lista-selecionavel-camadas">
-                    {grupo.camadas.map((c) => (
-                      <li key={c.id}>
-                        <button
-                          type="button"
-                          className={`item-selecionavel-camada${camadaSelecionadaId === c.id ? " item-selecionavel-camada--ativo" : ""}`}
-                          onClick={() => selecionarCamada(c.id)}
-                        >
-                          <span
-                            className="swatch-camada"
-                            style={{
-                              backgroundColor:
-                                c.estilo_config?.preenchimento?.cor || c.estilo_config?.cor || corDaCamada(c.id),
-                            }}
-                            aria-hidden="true"
-                          />
-                          <span className="info-item-camada">
-                            <strong>{c.nome}</strong>
-                            <span className="detalhe-mapa-admin">
-                              v{c.versao}
-                              {ehBaseCentral(c) && " · base central"}
-                              {c.origem_id && " · espelho"}
-                            </span>
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                    {grupo.camadas.length === 0 && (
-                      <p className="sem-dados-estatistica sem-dados-estatistica--compacto">
-                        Nenhuma camada neste mapa ainda.
-                      </p>
-                    )}
-                  </ul>
-                )}
-              </div>
-            ))}
-            {listaCarregada && gruposPorMapa.length === 0 && (
-              <p className="sem-dados-estatistica">
-                <IconeEstadoVazio /> Nenhum mapa cadastrado ainda.
+          {modoLista === "mapa" ? (
+            <>
+              <p className="adm-suave adm-camadas-dica">
+                {temVoos
+                  ? "Mapa com camada de voos: a ordem fica fixa (a de voos sempre por cima)."
+                  : podeOrdenar
+                    ? "Arraste para ordenar: a de cima aparece por cima no mapa."
+                    : ordemCamadas.length === 0
+                      ? "Nenhuma camada neste mapa ainda."
+                      : "Com uma camada só não há o que ordenar."}
               </p>
-            )}
-          </Esboco>
+              {ordemCamadas.length > 0 && (
+                <ol className="lista-camadas-agrupada adm-camadas-ordem">
+                  {ordemCamadas.map((c, i) => (
+                    <li
+                      key={c.id}
+                      draggable={podeOrdenar}
+                      onDragStart={(e) => {
+                        arrastandoOrdemRef.current = i;
+                        setArrastandoOrdem(i);
+                        e.dataTransfer.effectAllowed = "move";
+                      }}
+                      onDragOver={(e) => podeOrdenar && e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (arrastandoOrdemRef.current !== null) moverNaOrdem(arrastandoOrdemRef.current, i);
+                        arrastandoOrdemRef.current = null;
+                        setArrastandoOrdem(null);
+                      }}
+                      onDragEnd={() => {
+                        arrastandoOrdemRef.current = null;
+                        setArrastandoOrdem(null);
+                      }}
+                      className={arrastandoOrdem === i ? "arrastando" : ""}
+                    >
+                      {podeOrdenar && (
+                        <span className="adm-alca" aria-hidden="true">
+                          ⠿
+                        </span>
+                      )}
+                      {botaoItemCamada(c)}
+                      {podeOrdenar && (
+                        <span className="adm-setas adm-setas--empilhadas">
+                          <button type="button" onClick={() => moverNaOrdem(i, i - 1)} disabled={i === 0} aria-label={`Subir ${c.nome}`}>
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moverNaOrdem(i, i + 1)}
+                            disabled={i === ordemCamadas.length - 1}
+                            aria-label={`Descer ${c.nome}`}
+                          >
+                            ↓
+                          </button>
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {ordemMudou && (
+                <div className="adm-barra-pendente" role="status">
+                  <span>Ordem alterada · vale para todos no próximo sincronismo</span>
+                  <button
+                    type="button"
+                    className="botao-acao-secundario"
+                    onClick={() => setOrdemIds(chaveOrdemServidor ? chaveOrdemServidor.split(",").map(Number) : [])}
+                  >
+                    Desfazer
+                  </button>
+                  <button {...botaoOrdem.propsBotao({ type: "button", className: "botao-acao-primario", onClick: salvarOrdem })}>
+                    {botaoOrdem.conteudo("Salvar ordem")}
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="lista-camadas-agrupada">
+              {gruposPorMapa.map((grupo) => (
+                <div key={grupo.mapaId} className="grupo-camadas-mapa">
+                  <button
+                    type="button"
+                    className="cabecalho-grupo-camadas"
+                    onClick={() => alternarSecao(grupo.mapaId)}
+                    aria-expanded={secaoAberta(grupo.mapaId)}
+                  >
+                    <span className={`seta-grupo-camadas${secaoAberta(grupo.mapaId) ? " aberta" : ""}`} aria-hidden="true">
+                      ▸
+                    </span>
+                    <strong>{grupo.nomeMapa}</strong>
+                    {grupo.mapaId === String(mapa.id) && <span className="adm-etiqueta">Este mapa</span>}
+                    <span className="contagem-grupo-camadas">{grupo.camadas.length}</span>
+                  </button>
+
+                  {secaoAberta(grupo.mapaId) && (
+                    <ul className="lista-selecionavel-camadas">
+                      {grupo.camadas.map((c) => (
+                        <li key={c.id}>{botaoItemCamada(c)}</li>
+                      ))}
+                      {grupo.camadas.length === 0 && (
+                        <p className="sem-dados-estatistica sem-dados-estatistica--compacto">
+                          Nenhuma camada neste mapa ainda.
+                        </p>
+                      )}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </aside>
 
         <section className="adm-camadas-centro" aria-label="Prévia e versões">

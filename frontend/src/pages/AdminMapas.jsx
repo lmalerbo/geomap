@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   listarMapasAdmin,
@@ -8,30 +8,29 @@ import {
   atualizarMapaAdmin,
   removerMapaAdmin,
   duplicarMapaAdmin,
-  atualizarOrdemCamadasAdmin,
 } from "../lib/api.js";
 import { useAuth } from "../context/AuthContext.jsx";
+import { useJobs } from "../context/JobsContext.jsx";
 import { useResumoAdmin } from "../components/LayoutAdmin.jsx";
 import IconeEstadoVazio from "../components/IconeEstadoVazio.jsx";
+import WorkspaceCamadas from "../components/WorkspaceCamadas.jsx";
 import { Esboco, useOcupado } from "../components/movimento/index.js";
 
 // Mapas (redesenho do admin, fase 5): lista em cards à esquerda e o mapa
-// escolhido à direita, em abas — Camadas (ordem de cima pra baixo), Acesso
-// (grupos que veem e podem anotar) e Detalhes (nome, descrição, duplicar,
-// remover). No celular, lista e painel aparecem um de cada vez.
+// escolhido à direita, em abas — Camadas, Acesso (grupos que veem e podem
+// anotar) e Detalhes (nome, descrição, duplicar, remover). No celular,
+// lista e painel aparecem um de cada vez.
+//
+// Desde 2026-12 a aba Camadas é o lugar de gerenciar camadas (antes uma
+// tela à parte, /admin/camadas): lista na ordem do mapa, prévia e editor,
+// em WorkspaceCamadas. Nessa aba a lista de mapas recolhe para as três
+// colunas caberem; o botão "Mapas" abre a lista de novo.
 
 const ABAS = [
   { id: "camadas", rotulo: "Camadas" },
   { id: "acesso", rotulo: "Acesso" },
   { id: "detalhes", rotulo: "Detalhes" },
 ];
-
-const SITUACAO = {
-  atrasada: { rotulo: "Atrasada", classe: "alerta" },
-  erro: { rotulo: "Falhou", classe: "erro" },
-  atualizando: { rotulo: "Atualizando", classe: "andamento" },
-  em_dia: { rotulo: "Automação", classe: "ok" },
-};
 
 function plural(n, um, varios) {
   return `${n} ${n === 1 ? um : varios}`;
@@ -97,9 +96,10 @@ export default function AdminMapas() {
   const [aviso, setAviso] = useState(null);
   const [filtro, setFiltro] = useState("");
   const [aba, setAba] = useState("camadas");
+  // Na aba Camadas a lista de mapas fica recolhida; este botão a reabre.
+  const [listaMapasAberta, setListaMapasAberta] = useState(false);
   // Um botão vivo por ação (✓/✕ no fim). Sempre na mesma ordem: são hooks.
   const botoes = {
-    ordem: useOcupado(),
     acesso: useOcupado(),
     detalhes: useOcupado(),
     duplicar: useOcupado(),
@@ -108,17 +108,20 @@ export default function AdminMapas() {
   };
 
   // Rascunhos do mapa selecionado (descartados ao trocar de mapa).
-  const [ordem, setOrdem] = useState([]);
   const [permissoes, setPermissoes] = useState([]);
   const [detalhes, setDetalhes] = useState({ nome: "", descricao: "" });
   const [novo, setNovo] = useState({ nome: "", descricao: "", permissoes: [] });
-  const [arrastando, setArrastando] = useState(null);
-  // Ref além do state: eventos de drag não garantem que o setState do
-  // dragstart já aplicou quando o drop chega (mesmo motivo de AdminCamadas).
-  const arrastandoRef = useRef(null);
+  // Edição não salva na aba Camadas (estilo, atributos, arquivo ou ordem),
+  // avisada por WorkspaceCamadas: trocar de mapa ou de aba pede confirmação.
+  const camadasSujasRef = useRef(false);
+  const aoMudarSujoCamadas = useCallback((sujo) => {
+    camadasSujasRef.current = sujo;
+  }, []);
 
   const selecionado = params.get("mapa") || null; // id (string) | "novo" | null
+  const camadaDaUrl = params.get("camada");
   const mapa = mapas.find((m) => String(m.id) === selecionado) || null;
+  const modoCamadas = Boolean(mapa) && aba === "camadas";
 
   async function carregar() {
     const [m, g, c] = await Promise.all([
@@ -139,25 +142,42 @@ export default function AdminMapas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessao.token]);
 
-  // Desktop abre já com o primeiro mapa; no celular a lista vem primeiro.
+  // ?camada=ID sem o mapa (link da Visão geral ou da antiga /admin/camadas):
+  // abre o mapa dessa camada, na aba Camadas.
   useEffect(() => {
-    if (!selecionado && mapas.length > 0 && window.matchMedia("(min-width: 901px)").matches) {
-      setParams({ mapa: String(mapas[0].id) }, { replace: true });
+    if (!camadaDaUrl || camadas.length === 0) return;
+    const c = camadas.find((x) => String(x.id) === camadaDaUrl);
+    if (!c || String(c.mapa_id) === selecionado) return;
+    const p = new URLSearchParams(params);
+    p.set("mapa", String(c.mapa_id));
+    setParams(p, { replace: true });
+    setAba("camadas");
+  }, [camadaDaUrl, camadas, selecionado, params, setParams]);
+
+  // Conversão de camada terminou (criada ou com arquivo novo, nesta tela ou
+  // antes de trocar de mapa): recarrega a lista e as contagens. Resultados
+  // que já existiam ao abrir a tela não recarregam de novo.
+  const { resultadosRecentes } = useJobs();
+  const jobsVistosRef = useRef(null);
+  useEffect(() => {
+    if (jobsVistosRef.current === null) {
+      jobsVistosRef.current = new Set(resultadosRecentes.map((r) => r.jobId));
+      return;
     }
-  }, [mapas, selecionado, setParams]);
-
-  const camadasDoMapa = useMemo(
-    () => camadas.filter((c) => mapa && c.mapa_id === mapa.id).sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0)),
-    [camadas, mapa]
-  );
+    const novos = resultadosRecentes.filter((r) => !jobsVistosRef.current.has(r.jobId));
+    novos.forEach((r) => jobsVistosRef.current.add(r.jobId));
+    if (novos.some((r) => r.status === "concluido")) {
+      carregar().catch((e) => setErro(e.message));
+      recarregarResumo();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resultadosRecentes]);
 
   useEffect(() => {
-    setOrdem(camadasDoMapa);
     setPermissoes(mapa?.permissoes || []);
     setDetalhes({ nome: mapa?.nome || "", descricao: mapa?.descricao || "" });
     setErro(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapa?.id, camadasDoMapa]);
+  }, [mapa]);
 
   useEffect(() => {
     if (!aviso) return;
@@ -170,27 +190,34 @@ export default function AdminMapas() {
     [resumo]
   );
 
-  function selecionar(id) {
+  function podeDescartarCamadas() {
+    return !camadasSujasRef.current || window.confirm("Há alterações não salvas nas camadas deste mapa — sair mesmo assim?");
+  }
+
+  // `semConfirmar`: o próprio WorkspaceCamadas já perguntou.
+  function selecionar(id, { semConfirmar = false } = {}) {
+    if (!semConfirmar && !podeDescartarCamadas()) return;
     setParams(id ? { mapa: String(id) } : {});
+    setAba("camadas");
+    setListaMapasAberta(false);
+  }
+
+  function trocarAba(id) {
+    if (id === aba) return;
+    if (aba === "camadas" && !podeDescartarCamadas()) return;
+    setAba(id);
+  }
+
+  // Camada de outro mapa escolhida na lista de todos os mapas.
+  function abrirCamadaDeOutroMapa(mapaId, camadaId) {
+    setParams({ mapa: String(mapaId), camada: String(camadaId), lista: "todos" });
     setAba("camadas");
   }
 
-  const ordemMudou = ordem.map((c) => c.id).join(",") !== camadasDoMapa.map((c) => c.id).join(",");
   const acessoMudou =
     JSON.stringify([...permissoes].sort((a, b) => a.grupoId - b.grupoId)) !==
     JSON.stringify([...(mapa?.permissoes || [])].sort((a, b) => a.grupoId - b.grupoId));
   const detalhesMudou = mapa && (detalhes.nome !== mapa.nome || detalhes.descricao !== (mapa.descricao || ""));
-  const temVoos = camadasDoMapa.some((c) => c.estilo_config?.tipoCamada === "voos");
-
-  function mover(origem, destino) {
-    if (origem === destino) return;
-    setOrdem((atual) => {
-      const novaOrdem = [...atual];
-      const [item] = novaOrdem.splice(origem, 1);
-      novaOrdem.splice(destino, 0, item);
-      return novaOrdem;
-    });
-  }
 
   // `acao` faz a chamada e pode devolver o que mexe na tela depois (recarregar,
   // trocar de mapa). Isso só roda depois do ✓: senão o botão some antes (a
@@ -208,16 +235,6 @@ export default function AdminMapas() {
       fim(false);
     }
   }
-
-  const salvarOrdem = () =>
-    executar(
-      "ordem",
-      async () => {
-        await atualizarOrdemCamadasAdmin(sessao.token, mapa.id, ordem.map((c) => c.id));
-        return carregar;
-      },
-      "Ordem salva · vale para todos no próximo sincronismo"
-    );
 
   const salvarMapa = (tipo) =>
     executar(
@@ -285,7 +302,7 @@ export default function AdminMapas() {
   const totalCamadas = mapas.reduce((s, m) => s + (m.camadaCount || 0), 0);
 
   return (
-    <div className={`adm-pagina adm-mapas${selecionado ? " adm-mapas--detalhe" : ""}`}>
+    <div className={`adm-pagina adm-mapas${selecionado ? " adm-mapas--detalhe" : ""}${modoCamadas ? " adm-mapas--camadas" : ""}`}>
       <header className="adm-cabecalho">
         <div>
           <h1>Mapas</h1>
@@ -311,8 +328,8 @@ export default function AdminMapas() {
         </p>
       )}
 
-      <div className="adm-mestre-detalhe">
-        <section className="adm-mestre" aria-label="Lista de mapas">
+      <div className={`adm-mestre-detalhe${modoCamadas && !listaMapasAberta ? " adm-mestre-detalhe--recolhido" : ""}`}>
+        <section className="adm-mestre" id="adm-lista-mapas" aria-label="Lista de mapas">
           <div className="adm-barra-lista">
             <input
               type="search"
@@ -401,11 +418,25 @@ export default function AdminMapas() {
               </p>
             )
           ) : (
-            <div className="adm-cartao adm-painel-mapa">
+            <div className="adm-painel-mapa">
               <button type="button" className="adm-voltar-lista" onClick={() => selecionar(null)}>
                 ← Mapas
               </button>
               <div className="adm-painel-titulo">
+                {modoCamadas && (
+                  <button
+                    type="button"
+                    className="botao-acao-secundario adm-botao-lista-mapas"
+                    onClick={() => setListaMapasAberta((v) => !v)}
+                    aria-expanded={listaMapasAberta}
+                    aria-controls="adm-lista-mapas"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                      {listaMapasAberta ? <path d="M15 6l-6 6 6 6" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+                    </svg>
+                    {listaMapasAberta ? "Recolher mapas" : "Mapas"}
+                  </button>
+                )}
                 <div>
                   <h2>{mapa.nome}</h2>
                   <p className="adm-suave">
@@ -425,7 +456,7 @@ export default function AdminMapas() {
                     role="tab"
                     aria-selected={aba === a.id}
                     className={aba === a.id ? "ativo" : ""}
-                    onClick={() => setAba(a.id)}
+                    onClick={() => trocarAba(a.id)}
                   >
                     {a.rotulo}
                   </button>
@@ -434,104 +465,24 @@ export default function AdminMapas() {
 
               {aba === "camadas" && (
                 <div className="adm-aba" role="tabpanel">
-                  <div className="adm-aba-topo">
-                    <span className="adm-suave">
-                      {temVoos
-                        ? "Mapa com camada de voos: a ordem fica fixa (a camada de voos sempre por cima)."
-                        : ordem.length > 1
-                          ? "Arraste para ordenar — a de cima aparece por cima no mapa."
-                          : "Com uma camada só não há o que ordenar."}
-                    </span>
-                    <Link to={`/admin/camadas?mapaId=${mapa.id}`} className="adm-link-forte">
-                      + Adicionar camada
-                    </Link>
-                  </div>
-                  {ordem.length === 0 ? (
-                    <p className="adm-vazio">
-                      <IconeEstadoVazio /> Nenhuma camada neste mapa ainda.
-                    </p>
-                  ) : (
-                    <ol className="adm-lista-ordem">
-                      {ordem.map((c, i) => {
-                        const sit = situacaoPorCamada.get(c.id);
-                        const s = sit && SITUACAO[sit.situacao];
-                        const podeArrastar = !temVoos && ordem.length > 1;
-                        return (
-                          <li
-                            key={c.id}
-                            draggable={podeArrastar}
-                            onDragStart={() => {
-                              arrastandoRef.current = i;
-                              setArrastando(i);
-                            }}
-                            onDragOver={(e) => podeArrastar && e.preventDefault()}
-                            onDrop={() => {
-                              if (arrastandoRef.current !== null) mover(arrastandoRef.current, i);
-                              arrastandoRef.current = null;
-                              setArrastando(null);
-                            }}
-                            onDragEnd={() => {
-                              arrastandoRef.current = null;
-                              setArrastando(null);
-                            }}
-                            className={arrastando === i ? "arrastando" : ""}
-                          >
-                            {podeArrastar && (
-                              <span className="adm-alca" aria-hidden="true">
-                                ⠿
-                              </span>
-                            )}
-                            <span className="adm-posicao">{i + 1}</span>
-                            <span className="adm-ordem-nome">
-                              <Link to={`/admin/camadas?camada=${c.id}`} className="adm-forte">
-                                {c.nome}
-                              </Link>
-                              <small className="adm-suave">
-                                Versão {c.versao}
-                                {c.estilo_config?.tipoCamada === "voos" ? " · camada de voos" : ""}
-                              </small>
-                            </span>
-                            {s && (
-                              <span className={`adm-chip adm-chip--${s.classe}`}>
-                                {sit.situacao === "atrasada" ? `${s.rotulo} · ${plural(sit.diasAtraso, "dia", "dias")}` : s.rotulo}
-                              </span>
-                            )}
-                            {podeArrastar && (
-                              <span className="adm-setas">
-                                <button type="button" onClick={() => mover(i, i - 1)} disabled={i === 0} aria-label={`Subir ${c.nome}`}>
-                                  ↑
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => mover(i, i + 1)}
-                                  disabled={i === ordem.length - 1}
-                                  aria-label={`Descer ${c.nome}`}
-                                >
-                                  ↓
-                                </button>
-                              </span>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  )}
-                  {ordemMudou && (
-                    <div className="adm-barra-pendente" role="status">
-                      <span>Ordem alterada · vale para todos no próximo sincronismo</span>
-                      <button type="button" className="botao-acao-secundario" onClick={() => setOrdem(camadasDoMapa)}>
-                        Desfazer
-                      </button>
-                      <button {...botoes.ordem.propsBotao({ type: "button", className: "botao-acao-primario", onClick: salvarOrdem })}>
-                        {botoes.ordem.conteudo("Salvar ordem")}
-                      </button>
-                    </div>
-                  )}
+                  <WorkspaceCamadas
+                    key={mapa.id}
+                    mapa={mapa}
+                    mapas={mapas}
+                    camadas={camadas}
+                    setCamadas={setCamadas}
+                    recarregar={async () => {
+                      await carregar();
+                      recarregarResumo();
+                    }}
+                    aoMudarSujo={aoMudarSujoCamadas}
+                    aoAbrirCamada={abrirCamadaDeOutroMapa}
+                  />
                 </div>
               )}
 
               {aba === "acesso" && (
-                <div className="adm-aba" role="tabpanel">
+                <div className="adm-aba adm-cartao" role="tabpanel">
                   <p className="adm-suave">
                     Quem vê este mapa (e pode baixar para usar sem internet). “Pode anotar” libera marcar pontos no mapa.
                   </p>
@@ -553,7 +504,7 @@ export default function AdminMapas() {
               )}
 
               {aba === "detalhes" && (
-                <div className="adm-aba adm-form" role="tabpanel">
+                <div className="adm-aba adm-form adm-cartao" role="tabpanel">
                   <label className="adm-campo">
                     Nome
                     <input type="text" value={detalhes.nome} onChange={(e) => setDetalhes({ ...detalhes, nome: e.target.value })} />
@@ -590,7 +541,7 @@ export default function AdminMapas() {
                       <strong>Remover mapa</strong>
                       <span className="adm-suave">
                         {mapa.camadaCount > 0
-                          ? `Só é possível remover um mapa sem camadas. Este tem ${plural(mapa.camadaCount, "camada", "camadas")} — remova-as primeiro em Camadas.`
+                          ? `Só é possível remover um mapa sem camadas. Este tem ${plural(mapa.camadaCount, "camada", "camadas")} — remova-as primeiro na aba Camadas.`
                           : "Remove o mapa e o acesso dos grupos a ele."}
                       </span>
                     </div>

@@ -1,5 +1,5 @@
 import { Suspense, lazy } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext.jsx";
 import { JobsProvider } from "./context/JobsContext.jsx";
 import AvisoPinsDescartados from "./components/AvisoPinsDescartados.jsx";
@@ -16,7 +16,6 @@ const Login = lazy(importarComRecarga(() => import("./pages/Login.jsx")));
 const PrimeiroAcesso = lazy(importarComRecarga(() => import("./pages/PrimeiroAcesso.jsx")));
 const Inicio = lazy(importarComRecarga(() => import("./pages/Inicio.jsx")));
 const Mapa = lazy(importarComRecarga(() => import("./pages/Mapa.jsx")));
-const AdminCamadas = lazy(importarComRecarga(() => import("./pages/AdminCamadas.jsx")));
 const AdminMapas = lazy(importarComRecarga(() => import("./pages/AdminMapas.jsx")));
 const AdminUsuarios = lazy(importarComRecarga(() => import("./pages/AdminUsuarios.jsx")));
 const AdminEstatisticas = lazy(importarComRecarga(() => import("./pages/AdminEstatisticas.jsx")));
@@ -33,6 +32,21 @@ function CarregandoRota() {
       <p className="mo-respira">Abrindo…</p>
     </main>
   );
+}
+
+// /admin/camadas antiga → aba Camadas de Mapas. ?camada=ID abre o mapa da
+// camada (AdminMapas acha qual é); ?mapaId=ID abre o mapa com o formulário
+// de camada nova.
+function RedirecionarCamadas() {
+  const [params] = useSearchParams();
+  const destino = new URLSearchParams();
+  if (params.get("camada")) destino.set("camada", params.get("camada"));
+  else if (params.get("mapaId")) {
+    destino.set("mapa", params.get("mapaId"));
+    destino.set("nova", "1");
+  }
+  const busca = destino.toString();
+  return <Navigate to={`/admin/mapas${busca ? `?${busca}` : ""}`} replace />;
 }
 
 // Enquanto precisaTrocarSenha for true (1º login com a senha temporária de
@@ -120,7 +134,9 @@ export default function App() {
               >
                 <Route index element={<AdminVisaoGeral />} />
                 <Route path="mapas" element={<AdminMapas />} />
-                <Route path="camadas" element={<AdminCamadas />} />
+                {/* Camadas virou a aba Camadas de Mapas (2026-12): links
+                    antigos e favoritos continuam abrindo o lugar certo. */}
+                <Route path="camadas" element={<RedirecionarCamadas />} />
                 <Route path="usuarios" element={<AdminUsuarios />} />
                 <Route path="estatisticas" element={<AdminEstatisticas />} />
               </Route>

@@ -3482,7 +3482,56 @@ Talhões do Temático (camada 25), que na verdade estava na versão do dia
   e é de propósito: o mapa de Irrigação ainda não vai ser desenvolvido
   (decisão do Leo). Com a regra nova elas nem aparecem na tabela; não
   tratar como bug.
-- **Plano em aberto**: juntar a aba Camadas dentro de Mapas, em
-  `docs/PLANO_MERGE_CAMADAS_EM_MAPAS.md` (aguardando aprovação). O
-  protótipo citado nele (`frontend/admin-camadas-merge-prototype.html`)
-  continua fora do repositório.
+- **Plano**: juntar a aba Camadas dentro de Mapas, em
+  `docs/PLANO_MERGE_CAMADAS_EM_MAPAS.md`, com o protótipo
+  `frontend/admin-camadas-merge-prototype.html`. Implementado logo
+  depois (ver a entrada seguinte).
+
+**Camadas dentro de Mapas (2026-12-22)**: a tela Admin → Camadas deixou
+de existir como item do menu. O editor de camadas agora fica na aba
+Camadas de cada mapa (`/admin/mapas?mapa=X`). Plano, desvios e checklist
+em `docs/PLANO_MERGE_CAMADAS_EM_MAPAS.md`.
+- **Tela**:
+  - ao abrir a aba Camadas, a lista de mapas recolhe (escolha do Leo) e
+    entram as 3 colunas de sempre: lista de camadas, prévia + versões e
+    editor;
+  - o botão "Mapas" no título reabre a lista. Com ela aberta, a área de
+    camadas cai para 2 colunas, com o editor embaixo;
+  - a grade usa container query (`@container camadas`), não a largura da
+    tela, porque divide espaço com a lista de mapas;
+  - no celular continua uma coisa de cada vez. Com uma camada aberta, o
+    título e as abas do mapa somem.
+- **Código**:
+  - `pages/AdminCamadas.jsx` foi movido para
+    `components/WorkspaceCamadas.jsx`, montado com `key={mapa.id}`;
+  - mapas e camadas são carregados só em `AdminMapas.jsx` e descem por
+    props;
+  - o workspace avisa edição não salva por `aoMudarSujo`, e o
+    `AdminMapas` pede confirmação ao trocar de aba ou de mapa;
+  - `AdminMapas` não escolhe mais o primeiro mapa sozinho no desktop.
+- **Lista de camadas**:
+  - modo "Este mapa" (com a ordem por setas e arrastar, que saiu da lista
+    separada) e modo "Todos os mapas" (`?lista=todos`);
+  - clicar numa camada de outro mapa troca de mapa;
+  - a camada nova é sempre do mapa aberto (o seletor de mapa saiu do
+    formulário).
+- **Links antigos**: `/admin/camadas?camada=Y` redireciona para
+  `/admin/mapas?camada=Y`, que descobre o mapa da camada.
+  `/admin/camadas?mapaId=X` vai para `/admin/mapas?mapa=X&nova=1`, que já
+  abre o formulário de nova camada. O selo de camadas atrasadas passou
+  para o item Mapas do menu.
+
+Verificado com Playwright no dev local (38 checagens em 1440, 1100 e
+390px, zero erro de console). Sem espelho nem versão guardada no banco
+local, essas partes não foram exercitadas; o código delas só mudou de
+tela. O banco local tem só arquivos antigos (404 no R2). Para o editor
+abrir, o teste respondeu os pedidos ao R2 (`page.route`) com os
+`.pmtiles` de mesmo nome que estão em `backend/storage/`, sem tocar
+produção.
+
+Pegadinha de ambiente: `npm run test:unit` não roda com o Node global
+(22.11), porque o preset do Storybook não carrega (`ERR_REQUIRE_ESM`). Com
+o 22.12, todos os arquivos falham ("reading 'config'") se a saída for para
+um pipe. Rode com
+`fnm exec --using=22.12.0 node node_modules/vitest/vitest.mjs run --project unit > arquivo.log`
+e leia o arquivo depois.

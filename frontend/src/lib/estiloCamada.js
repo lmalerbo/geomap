@@ -76,7 +76,7 @@ const SIMBOLO_VAZIO = {
 };
 
 // Única fonte de verdade dos defaults/heurística de estilo — usada tanto
-// pra renderizar (Mapa.jsx) quanto pra editar (AdminCamadas.jsx). Aceita
+// pra renderizar (Mapa.jsx) quanto pra editar (WorkspaceCamadas.jsx). Aceita
 // null, o formato antigo (flat: {cor, opacidadePreenchimento, mostrarRotulo,
 // zoomRotulo}) ou o novo (com sub-objetos preenchimento/contorno/rotulo/
 // visibilidade) e sempre devolve o formato novo completo — uma camada com

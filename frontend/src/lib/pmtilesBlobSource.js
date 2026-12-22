@@ -4,7 +4,7 @@
 //
 // Aceita tanto ArrayBuffer quanto Blob: quem lê do IndexedDB (Mapa.jsx) já
 // guarda ArrayBuffer (ver db.js) — Blob (ainda aceito aqui pro caso de dado
-// recém-baixado da rede, ex: AdminCamadas.jsx) sofre de um bug conhecido do
+// recém-baixado da rede, ex: WorkspaceCamadas.jsx) sofre de um bug conhecido do
 // WebKit/Safari onde um Blob retirado do IndexedDB perde o "backing file" e
 // QUALQUER leitura (.slice()/.arrayBuffer()) lança
 // "NotFoundError: The object can not be found here." — foi exatamente esse

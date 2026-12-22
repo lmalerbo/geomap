@@ -1,7 +1,7 @@
 # Plano: Merge da aba Camadas em Mapas
 
 **Data**: 2026-11-24
-**Status**: Planejamento — aguardando aprovação para implementação
+**Status**: Implementado em 2026-12-22 (branch `feat/camadas-em-mapas`). O que mudou em relação a este plano está em "Implementação" no fim do documento.
 **Protótipo visual**: `frontend/admin-camadas-merge-prototype.html`
 
 ---
@@ -262,29 +262,37 @@ Estados cobertos:
 
 ## Checklist de Validação Pós-Implementação
 
-- [ ] `/admin/mapas` carrega → sidebar com mapas, painel vazio
-- [ ] Clique em mapa → aba Camadas abre workspace filtrado
-- [ ] `?mapaId=X` → seleciona mapa + abre aba Camadas
-- [ ] `?camada=Y` → seleciona mapa da camada + abre aba + seleciona camada
-- [ ] Dropdown "Todos os mapas" → lista agrupada por mapa
-- [ ] Base central (IDs 5,1) → badge 🏠 verde + chip automação
-- [ ] Espelho da base → badge 🔗 "Espelho da base central" + banner + campos desabilitados
-- [ ] Espelho de outra → badge 🔗 "Espelho" + banner
+Conferido em 2026-12-22 com Playwright no dev local (38 checagens, zero erro de console). Os itens sem marca não puderam ser exercitados no banco local, que não tem espelho nem versão guardada; o código deles não mudou, só passou de tela.
+
+- [x] `/admin/mapas` carrega → sidebar com mapas, painel vazio
+- [x] Clique em mapa → aba Camadas abre workspace filtrado
+- [x] `/admin/camadas?mapaId=X` → seleciona mapa + abre aba Camadas com o formulário de nova camada
+- [x] `?camada=Y` → seleciona mapa da camada + abre aba + seleciona camada
+- [x] Dropdown "Todos os mapas" → lista agrupada por mapa
+- [ ] Base central → etiqueta "base central" + chip automação
+- [ ] Espelho da base → etiqueta "espelho" + faixa + campos desabilitados
+- [ ] Espelho de outra → etiqueta "espelho" + faixa
 - [ ] Autônoma sem origem → seção "Vincular à base central" com dropdown priorizando bases
-- [ ] Sub-abas Arquivo/Estilo/Atributos funcionam independentemente
-- [ ] Versões anteriores listadas + restaurar/baixar
-- [ ] Unsaved changes → aviso ao trocar camada OU mapa
-- [ ] Drag-and-drop reordenação só com mapa selecionado
-- [ ] Mobile ≤900px → gaveta + workspace empilhado + sticky lista
-- [ ] Mobile ≤640px → painel atributos compacto, abas scrolláveis
-- [ ] Build `npm run build` passa sem erros
-- [ ] Lint/Typecheck passam
+- [x] Sub-abas Arquivo/Estilo/Atributos carregam (com o `.pmtiles` real)
+- [ ] Versões anteriores listadas + restaurar/baixar (só a lista vazia foi vista)
+- [x] Alteração não salva → aviso ao trocar de aba ou de mapa
+- [x] Reordenação por setas e por arrastar só no modo "Este mapa"
+- [x] Celular ≤900px → uma coisa de cada vez, sem rolagem horizontal
+- [x] Build passa sem erros
+- [x] Lint sem erros (3 avisos antigos de `only-export-components`)
 
 ---
 
-## Próximos Passos
+## Implementação (2026-12-22)
 
-1. **Aprovar este plano** (confirma decisões pendentes)
-2. **Implementar** (quando sair do modo planejamento)
-3. **Testar** com checklist acima
+Decisões da seção 8 aplicadas como recomendado (1A, 2A, 3 sim), com dois desvios (itens 4 e 5 abaixo). Layout escolhido pelo Leo: ao abrir a aba Camadas, **a lista de mapas recolhe** e entram as 3 colunas de sempre (lista de camadas · prévia + versões · editor). O botão "Mapas" no título reabre a lista; com ela aberta, a área de camadas cai para 2 colunas, com o editor embaixo.
+
+O que ficou diferente do plano:
+
+1. **O workspace virou componente, não foi apagado.** `pages/AdminCamadas.jsx` foi movido para `components/WorkspaceCamadas.jsx` e é montado dentro da aba Camadas (`key={mapa.id}`, então trocar de mapa recomeça o componente). Mapas e camadas são carregados só em `AdminMapas.jsx` e descem por props.
+2. **A ordem das camadas entrou na lista do workspace** (setas e arrastar, com "Desfazer"/"Salvar ordem"), em vez de continuar numa lista separada. Só existe no modo "Este mapa" e não aparece em mapa de voos (lá a ordem é fixa).
+3. **A camada nova é sempre do mapa aberto.** O seletor de mapa saiu do formulário de envio.
+4. **Celular**: continua "uma coisa de cada vez" (lista → camada, com "← Camadas"), que já estava testado. Não foi feita a lista empilhada fixa do protótipo. Com uma camada aberta, o título e as abas do mapa somem para sobrar espaço.
+5. **Classes CSS**: reaproveitei as `adm-camadas-*` que já existiam, em vez das `adm-workspace-*` do plano. A grade de 3 colunas passou a depender da largura da própria área (container query), não da tela, porque agora ela divide espaço com a lista de mapas.
+6. **Rota antiga**: `/admin/camadas?camada=Y` vai para `/admin/mapas?camada=Y`; `?mapaId=X` vai para `/admin/mapas?mapa=X&nova=1`. O menu perdeu o item Camadas e o selo de camadas atrasadas passou para o item Mapas.
 4. **Commit + Push** → deploy automático (Render + GitHub Pages)

@@ -1,4 +1,4 @@
-// Textos e escolhas do voo de conversão de camada (AdminCamadas.jsx), sem
+// Textos e escolhas do voo de conversão de camada (WorkspaceCamadas.jsx), sem
 // React, para testar. Ver docs/movimento-esperas.md, sessão 4.
 
 export function formatarDecorrido(ms) {
