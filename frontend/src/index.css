@@ -2635,18 +2635,6 @@ input[type="file"]::file-selector-button:hover {
   margin-top: 16px;
 }
 
-.linha-duplicar-camada {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
-.linha-duplicar-camada select {
-  flex: 1;
-}
-
 @media (max-width: 900px) {
   .workspace-camadas {
     grid-template-columns: 1fr;
@@ -5304,6 +5292,54 @@ input[type="file"]::file-selector-button:hover {
 .adm-bloco-acao--perigo {
   border-color: #f3c7c2;
   background: #fffafa;
+}
+
+/* Campos lado a lado (select + botão) dentro de um bloco de ação.
+   Especificidade maior que `.adm-bloco-acao > div`, que empilha em coluna. */
+.adm-bloco-acao > .adm-bloco-acao-campos {
+  flex: 1 1 320px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.adm-bloco-acao-campos select {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #d9e2e6;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.cartao-form-admin > .adm-bloco-acao {
+  margin-top: 16px;
+}
+
+.adm-bloco-acao-opcao {
+  display: flex;
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+/* Faixa de base central / espelho na aba Arquivo (AdminCamadas.jsx). */
+.adm-faixa-espelho {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 0;
+}
+
+.adm-faixa-espelho-texto {
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .botao-acao-primario:disabled,

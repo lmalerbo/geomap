@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams, useNavigate } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { PMTiles } from "pmtiles";
 import {
   listarCamadasAdmin,
@@ -89,7 +89,6 @@ const FORM_UPLOAD_VAZIO = { nome: "", versao: "1.0", categoria: "", mapaId: "" }
 
 export default function AdminCamadas() {
   const { sessao } = useAuth();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { resumo, recarregarResumo } = useResumoAdmin();
 
@@ -150,11 +149,21 @@ export default function AdminCamadas() {
   // precisam disparar re-render, por isso ref em vez de state.
   const detalheAtualRef = useRef({ pmtiles: null, sourceLayerId: null });
 
-  // IDs das bases centrais (definidos em mapeamento-camadas.json no servidor geo)
-  // Talhões = 5, Limites = 1 — são as camadas que a automação diária atualiza.
-  // As demais camadas (em qualquer mapa) podem virar espelho destas.
-  const BASE_CENTRAL_IDS = new Set([5, 1]);
-  const ehBaseCentral = (c) => BASE_CENTRAL_IDS.has(c.id);
+  // Base central: camada que a automação diária mantém (segundo o resumo da
+  // Visão geral) ou que já tem espelhos. As duas fontes juntas porque o
+  // resumo só enxerga os jobs dos últimos dias: com a automação parada, as
+  // bases continuam reconhecidas pelos espelhos que apontam para elas.
+  const idsBaseCentral = new Set([
+    ...(resumo?.automacao.camadas ?? [])
+      .filter((c) => c.automacao && c.origemId == null)
+      .map((c) => c.id),
+    ...camadas.map((c) => c.origem_id).filter((id) => id != null),
+  ]);
+  const ehBaseCentral = (c) => c != null && idsBaseCentral.has(c.id);
+  const nomeComMapa = (c) => {
+    const mapa = mapas.find((m) => m.id === c.mapa_id);
+    return `${c.nome} (${mapa ? mapa.nome : `mapa ${c.mapa_id}`})`;
+  };
 
   const [atributosLinhas, setAtributosLinhas] = useState(null);
   const [arrastandoIndice, setArrastandoIndice] = useState(null); // só o feedback visual (opacity)
@@ -215,6 +224,7 @@ export default function AdminCamadas() {
   }, [resultadosRecentes]);
 
   const situacaoSelecionada = resumo?.automacao.camadas.find((c) => c.id === camadaSelecionadaId) || null;
+  const camadaSelecionada = camadas.find((c) => c.id === camadaSelecionadaId) || null;
 
   // Relógio do "Convertendo Talhões · 3:12" (voo e lista).
   const [agora, setAgora] = useState(() => Date.now());
@@ -995,10 +1005,8 @@ export default function AdminCamadas() {
                             <strong>{c.nome}</strong>
                             <span className="detalhe-mapa-admin">
                               v{c.versao}
-                              {ehBaseCentral(c) && (
-                                <span title="Base central (atualizada pela automação diária)" style={{ marginLeft: "4px", fontWeight: "600" }}>🏠</span>
-                              )}
-                              {c.origem_id && <span title="Camada espelho (sincronizada com a base central)" style={{ marginLeft: "4px" }}>🔗</span>}
+                              {ehBaseCentral(c) && " · base central"}
+                              {c.origem_id && " · espelho"}
                             </span>
                           </span>
                         </button>
@@ -1113,30 +1121,10 @@ export default function AdminCamadas() {
                   {ehPontoAtual && <span className="adm-etiqueta">Pontos</span>}
                   {estiloForm?.tipoCamada === "voos" && <span className="adm-etiqueta">Apontamento de voo</span>}
                   {estiloForm?.tipoCamada === "excedente" && <span className="adm-etiqueta">Plantio excedente</span>}
-                  {(() => {
-                    const camadaSel = camadas.find((c) => c.id === camadaSelecionadaId);
-                    if (!camadaSel) return null;
-                    if (ehBaseCentral(camadaSel)) {
-                      return (
-                        <span className="adm-etiqueta" title="Base central — atualizada todo dia pela automação" style={{ background: "var(--cor-sucesso, #2a7)", color: "white" }}>
-                          🏠 Base central (automação diária)
-                        </span>
-                      );
-                    }
-                    if (camadaSel.origem_id) {
-                      const origem = camadas.find((c) => c.id === camadaSel.origem_id);
-                      const isBaseCentral = origem && ehBaseCentral(origem);
-                      return (
-                        <span
-                          className="adm-etiqueta"
-                          title={isBaseCentral ? "Espelho da base central (atualizada pela automação diária)" : "Camada espelho sincronizada automaticamente"}
-                        >
-                          {isBaseCentral ? "🏠 Espelho da base central" : "🔗 Espelho"}
-                        </span>
-                      );
-                    }
-                    return null;
-                  })()}
+                  {ehBaseCentral(camadaSelecionada) && (
+                    <span className="adm-etiqueta adm-etiqueta--admin">Base central</span>
+                  )}
+                  {camadaSelecionada?.origem_id && <span className="adm-etiqueta">Espelho</span>}
                   {situacaoSelecionada && SITUACAO_CAMADA[situacaoSelecionada.situacao] && (
                     <span className={`adm-chip adm-chip--${SITUACAO_CAMADA[situacaoSelecionada.situacao].classe}`}>
                       {SITUACAO_CAMADA[situacaoSelecionada.situacao].rotulo}
@@ -1160,15 +1148,18 @@ export default function AdminCamadas() {
                 ))}
               </div>
               {abaEditor === "arquivo" && (() => {
-                const camadaAtual = camadas.find((c) => c.id === camadaSelecionadaId);
-                const camadaOrigem = camadaAtual?.origem_id ? camadas.find((c) => c.id === camadaAtual.origem_id) : null;
-                const mapaOrigem = camadaOrigem ? mapas.find((m) => m.id === camadaOrigem.mapa_id) : null;
-                const camadasDisponiveisParaOrigem = camadas.filter(
-                  (c) => c.id !== camadaSelecionadaId && !c.origem_id
-                );
-
-                const basesCentrais = camadasDisponiveisParaOrigem.filter(ehBaseCentral);
-                const outrasOrigens = camadasDisponiveisParaOrigem.filter((c) => !ehBaseCentral(c));
+                const camadaOrigem = camadaSelecionada?.origem_id
+                  ? camadas.find((c) => c.id === camadaSelecionada.origem_id) || null
+                  : null;
+                const ehBase = ehBaseCentral(camadaSelecionada);
+                const espelhos = camadas.filter((c) => c.origem_id === camadaSelecionadaId);
+                // Só camadas que não são espelho podem ser origem (sem espelho de espelho).
+                const opcoesOrigem = camadas.filter((c) => c.id !== camadaSelecionadaId && !c.origem_id);
+                const basesCentrais = opcoesOrigem.filter(ehBaseCentral);
+                const outrasOrigens = opcoesOrigem.filter((c) => !ehBaseCentral(c));
+                // A cópia sincronizada acompanha sempre a raiz: a origem desta
+                // camada, se ela for espelho, ou ela mesma (igual ao backend).
+                const origemDaCopia = camadaOrigem ?? camadaSelecionada;
 
                 return (
                   <div className="cartao-form-admin">
@@ -1186,47 +1177,45 @@ export default function AdminCamadas() {
                       </button>
                     </div>
 
-                    {camadaAtual?.origem_id ? (
-                      <div className="adm-faixa adm-faixa--ok" style={{ margin: "16px 0", padding: "14px", borderRadius: "8px" }}>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
-                          <div>
-                            <strong>
-                              {ehBaseCentral(camadaOrigem)
-                                ? "🏠 Camada espelho da base central (sincronizada)"
-                                : "🔗 Camada espelho (sincronizada)"
-                              }
-                            </strong>
-                            <p style={{ margin: "4px 0 0 0", fontSize: "0.9em", color: "var(--cor-texto-suave, #555)" }}>
-                              Acompanha automaticamente: <strong>{camadaOrigem ? camadaOrigem.nome : `Camada #${camadaAtual.origem_id}`}</strong>
-                              {mapaOrigem ? ` no mapa "${mapaOrigem.nome}"` : ""}.
-                              {ehBaseCentral(camadaOrigem) && <br />}
-                              {ehBaseCentral(camadaOrigem) && (
-                                <span style={{ color: "var(--cor-sucesso, #2a7)" }}>
-                                  🏠 Esta é a base central (Talhões/Limites do mapa Geral) — atualizada todo dia pela automação.
-                                </span>
-                              )}
-                              {!ehBaseCentral(camadaOrigem) && (
-                                <>
-                                  <br />
-                                  Sempre que a origem for atualizada, esta camada recebe o novo arquivo e versão sozinhos.
-                                </>
-                              )}
-                            </p>
-                          </div>
-                          <button
-                            {...botaoEspelho.propsBotao({
-                              type: "button",
-                              className: "botao-secundario",
-                              onClick: desvincularEspelho,
-                              title: "Desvincula esta camada para que ela possa receber uploads manuais independentes",
-                            })}
-                          >
-                            {botaoEspelho.conteudo("Desvincular espelho")}
-                          </button>
+                    {camadaSelecionada?.origem_id ? (
+                      <div className="adm-faixa adm-faixa--ok adm-faixa-espelho">
+                        <div className="adm-faixa-espelho-texto">
+                          <strong>
+                            Espelho de {camadaOrigem ? nomeComMapa(camadaOrigem) : `camada #${camadaSelecionada.origem_id}`}
+                          </strong>
+                          <span>
+                            Recebe sozinha cada arquivo novo da origem
+                            {ehBaseCentral(camadaOrigem) ? ", que a automação diária atualiza" : ""}. Para enviar um
+                            arquivo próprio, desvincule antes.
+                          </span>
                         </div>
+                        <button
+                          {...botaoEspelho.propsBotao({
+                            type: "button",
+                            className: "botao-acao-secundario",
+                            onClick: desvincularEspelho,
+                          })}
+                        >
+                          {botaoEspelho.conteudo("Desvincular")}
+                        </button>
                       </div>
                     ) : (
                       <>
+                        {ehBase && (
+                          <div className="adm-faixa adm-faixa--ok adm-faixa-espelho">
+                            <div className="adm-faixa-espelho-texto">
+                              <strong>Base central</strong>
+                              <span>
+                                {espelhos.length === 0
+                                  ? "Atualizada pela automação diária. Nenhuma outra camada a acompanha ainda."
+                                  : `Cada arquivo novo desta camada é copiado para ${
+                                      espelhos.length === 1 ? "1 espelho" : `${espelhos.length} espelhos`
+                                    }: ${espelhos.map(nomeComMapa).join(", ")}.`}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
                         <form className="form-atualizar-arquivo form-atualizar-arquivo--workspace" onSubmit={enviarNovoArquivo}>
                           <input
                             type="text"
@@ -1254,62 +1243,71 @@ export default function AdminCamadas() {
                           </button>
                         </form>
 
-<div className="cartao-vincular-espelho" style={{ margin: "16px 0", padding: "14px", border: "1px dashed var(--cor-borda, #ccc)", borderRadius: "8px" }}>
-                          <label className="campo-form-admin" style={{ marginBottom: "8px" }}>
-                            <strong>Vincular à base central (atualização automática diária)</strong>
-                            <span style={{ fontSize: "0.85em", color: "var(--cor-texto-suave, #666)", display: "block", marginBottom: "6px" }}>
-                              A base central (Talhões e Limites) é atualizada todo dia pela automação.
-                              Ao vincular, esta camada recebe o mesmo arquivo e versão automaticamente.
-                            </span>
-                            <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                        {!ehBase && (
+                          <div className="adm-bloco-acao">
+                            <div>
+                              <strong>Acompanhar uma base central</strong>
+                              <span className="adm-suave">
+                                A camada recebe agora o arquivo da base escolhida e, depois, cada atualização dela.
+                              </span>
+                            </div>
+                            <div className="adm-bloco-acao-campos">
                               <select
+                                aria-label="Base central a acompanhar"
                                 value={origemSelecionadaParaVincular}
                                 onChange={(e) => setOrigemSelecionadaParaVincular(e.target.value)}
-                                style={{ flex: 1, minWidth: "220px" }}
                               >
-                                <option value="">Selecione a base central…</option>
-                                {basesCentrais.map((co) => {
-                                  const mapa = mapas.find((m) => m.id === co.mapa_id);
-                                  return (
-                                    <option key={co.id} value={co.id} style={{ fontWeight: "600" }}>
-                                      🏠 {co.nome} ({mapa ? mapa.nome : `Mapa ${co.mapa_id}`}) · v{co.versao} — Base central (automação diária)
-                                    </option>
-                                  );
-                                })}
+                                <option value="">Escolha a base…</option>
+                                {basesCentrais.map((co) => (
+                                  <option key={co.id} value={co.id}>
+                                    {nomeComMapa(co)} · v{co.versao}
+                                  </option>
+                                ))}
                                 {outrasOrigens.length > 0 && (
-                                  <optgroup label="Outras camadas (não são base central)">
-                                    {outrasOrigens.map((co) => {
-                                      const mapa = mapas.find((m) => m.id === co.mapa_id);
-                                      return (
-                                        <option key={co.id} value={co.id}>
-                                          {co.nome} ({mapa ? mapa.nome : `Mapa ${co.mapa_id}`}) · v{co.versao}
-                                        </option>
-                                      );
-                                    })}
+                                  <optgroup label="Outras camadas">
+                                    {outrasOrigens.map((co) => (
+                                      <option key={co.id} value={co.id}>
+                                        {nomeComMapa(co)} · v{co.versao}
+                                      </option>
+                                    ))}
                                   </optgroup>
                                 )}
                               </select>
                               <button
                                 {...botaoEspelho.propsBotao({
                                   type: "button",
-                                  className: "botao-secundario",
+                                  className: "botao-acao-secundario",
                                   disabled: !origemSelecionadaParaVincular,
                                   onClick: vincularComoEspelho,
                                 })}
                               >
-                                {botaoEspelho.conteudo("Vincular à base central")}
+                                {botaoEspelho.conteudo("Vincular")}
                               </button>
-</div>
-                          </label>
-                        </div>
+                            </div>
+                          </div>
+                        )}
                       </>
                     )}
 
-                    <div className="bloco-duplicar-camada" style={{ marginTop: "16px", paddingTop: "14px", borderTop: "1px solid var(--cor-borda, #eee)" }}>
-                      <div className="linha-duplicar-camada">
+                    <div className="adm-bloco-acao">
+                      <div>
+                        <strong>Duplicar camada</strong>
+                        <span className="adm-suave">Cria uma cópia com arquivo, estilo e atributos no mapa escolhido.</span>
+                        {origemDaCopia && (
+                          <label className="campo-form-admin--checkbox adm-bloco-acao-opcao">
+                            <input
+                              type="checkbox"
+                              checked={duplicarComoEspelho}
+                              onChange={(e) => setDuplicarComoEspelho(e.target.checked)}
+                            />
+                            Manter a cópia sincronizada com {nomeComMapa(origemDaCopia)}
+                          </label>
+                        )}
+                      </div>
+                      <div className="adm-bloco-acao-campos">
                         <select
                           aria-label="Mapa de destino da cópia"
-                          value={mapaDestinoDuplicar ?? camadas.find((c) => c.id === camadaSelecionadaId)?.mapa_id ?? ""}
+                          value={mapaDestinoDuplicar ?? camadaSelecionada?.mapa_id ?? ""}
                           onChange={(e) => setMapaDestinoDuplicar(e.target.value)}
                         >
                           {mapas.map((m) => (
@@ -1321,22 +1319,13 @@ export default function AdminCamadas() {
                         <button
                           {...botaoDuplicar.propsBotao({
                             type: "button",
-                            className: "botao-secundario",
+                            className: "botao-acao-secundario",
                             onClick: duplicarCamadaSelecionada,
-                            title: "Cria uma cópia desta camada (arquivo incluso) no mapa escolhido",
                           })}
                         >
-                          {botaoDuplicar.conteudo("Duplicar camada")}
+                          {botaoDuplicar.conteudo("Duplicar")}
                         </button>
                       </div>
-                      <label className="campo-form-admin campo-form-admin--checkbox" style={{ marginTop: "6px", fontSize: "0.9em" }}>
-                        <input
-                          type="checkbox"
-                          checked={duplicarComoEspelho}
-                          onChange={(e) => setDuplicarComoEspelho(e.target.checked)}
-                        />
-                        Manter sincronizada com a base central (receberá atualizações automáticas diárias)
-                      </label>
                     </div>
 
                     <button
