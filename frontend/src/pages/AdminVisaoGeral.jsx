@@ -104,6 +104,13 @@ function ConteudoVisaoGeral({ resumo }) {
   const [passosAbertos, setPassosAbertos] = useState(false);
   const auto = resumo.automacao;
   const linhas = agruparCamadas(auto.camadas);
+  // Envio manual só aparece na tabela quando a camada foi atualizada há
+  // pouco (últimos 7 dias); as demais manuais não dizem nada sobre a
+  // automação e só alongavam a lista.
+  const limiteRecente = Date.now() - 7 * 86400000;
+  const linhasTabela = linhas.filter(
+    (l) => l.situacao !== "manual" || (l.ultimaAtualizacao && new Date(l.ultimaAtualizacao).getTime() >= limiteRecente)
+  );
   const paradas = linhas.filter((l) => l.situacao === "atrasada" || l.situacao === "erro");
   const comErro = paradas.filter((l) => l.situacao === "erro");
   const mapasParados = [...new Set(paradas.flatMap((l) => l.mapas))];
@@ -112,6 +119,12 @@ function ConteudoVisaoGeral({ resumo }) {
     .filter((c) => c.automacao && c.ultimaAtualizacao)
     .map((c) => new Date(c.ultimaAtualizacao))
     .sort((a, b) => b - a)[0];
+  // "Parada desde": a atualização mais antiga entre as camadas paradas,
+  // não a mais recente do conjunto (que é a de uma camada em dia).
+  const paradaDesde = paradas
+    .filter((l) => l.ultimaAtualizacao)
+    .map((l) => new Date(l.ultimaAtualizacao))
+    .sort((a, b) => a - b)[0];
   const tentativas = auto.dias.filter((d) => d.enviados > 0);
   const ultimaTentativa = tentativas.at(-1);
 
@@ -153,7 +166,7 @@ function ConteudoVisaoGeral({ resumo }) {
               <strong>{titulo}</strong>
               <span>
                 {nomesParados.join(" e ")} {nomesParados.length === 1 ? "está parada" : "estão paradas"}
-                {ultimaOk ? ` desde ${FMT_DIA.format(ultimaOk)}` : ""} nos mapas {mapasParados.join(", ")}.
+                {paradaDesde ? ` desde ${FMT_DIA.format(paradaDesde)}` : ""} nos mapas {mapasParados.join(", ")}.
                 {comErro.length > 0
                   ? ` Erro: ${comErro[0].ultimoErro}`
                   : " Quase sempre é o portal da rede do servidor geo que expirou (o servidor fica sem internet)."}
@@ -255,7 +268,7 @@ function ConteudoVisaoGeral({ resumo }) {
               <span role="columnheader">Atualizada</span>
               <span role="columnheader">Situação</span>
             </div>
-            {linhas.map((l) => {
+            {linhasTabela.map((l) => {
               const sit = SITUACAO_CAMADA[l.situacao];
               const rotulo = l.situacao === "atrasada" ? `${sit.rotulo} · ${plural(l.diasAtraso, "dia", "dias")}` : sit.rotulo;
               return (

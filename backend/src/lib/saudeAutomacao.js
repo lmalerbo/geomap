@@ -76,19 +76,24 @@ export function resumirAutomacao({ agora, automacaoId, logins, jobs, camadas }) 
     const origem = ehEspelho ? camadas.find((x) => x.id === c.origemId) : null;
     const automacaoOrigem = ehEspelho && (idsAutomacao.has(c.origemId) || false);
     const daCamada = jobs.filter((j) => j.camadaId === c.id);
-    const ultimaOk = daCamada
+    const ultimaOkPropria = daCamada
       .filter((j) => j.status === "concluido")
       .map((j) => j.atualizadoEm)
       .sort((a, b) => new Date(b) - new Date(a))[0];
-    
-    // Se for espelho e não tiver job próprio direto, herda a data da origem se existir
+
+    // Espelho recebe o arquivo da origem (cópia, sem job próprio). Um envio
+    // direto antigo (de antes de virar espelho) não pode valer mais que a
+    // atualização da origem: vale a mais recente das duas.
     const ultimaAtualizacaoOrigem = ehEspelho && origem
       ? jobs.filter((j) => j.camadaId === origem.id && j.status === "concluido")
           .map((j) => j.atualizadoEm)
           .sort((a, b) => new Date(b) - new Date(a))[0] || origem.publicadoEm
       : null;
 
-    const ultimaAtualizacao = ultimaOk || ultimaAtualizacaoOrigem || c.publicadoEm || null;
+    const ultimaOk = [ultimaOkPropria, ultimaAtualizacaoOrigem]
+      .filter(Boolean)
+      .sort((a, b) => new Date(b) - new Date(a))[0];
+    const ultimaAtualizacao = ultimaOk || c.publicadoEm || null;
     const processando = daCamada.some(
       (j) => j.status === "processando" && tAgora - new Date(j.criadoEm).getTime() < JOB_VIVO_MS
     );

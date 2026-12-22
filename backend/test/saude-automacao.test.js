@@ -121,3 +121,44 @@ test("envio manual de um admin não entra como automação", () => {
   assert.equal(r.qtdCamadasAutomacao, 0);
   assert.equal(r.camadas.find((c) => c.id === 9).situacao, "manual");
 });
+
+test("espelho com envio próprio antigo segue a data da base (não fica atrasado)", () => {
+  // Camada 25 recebeu um envio direto em 27/11 (antes de virar espelho) e,
+  // desde então, só cópias da base 5. A data que vale é a da base.
+  const comEspelho = [
+    ...camadas,
+    { id: 25, nome: "Talhões", mapaNome: "Temático", versao: "x", publicadoEm: "2026-07-01T12:00:00Z", origemId: 5 },
+  ];
+  const r = resumirAutomacao({
+    agora: "2026-12-22T15:00:00Z",
+    automacaoId: AUTOMACAO,
+    logins: ["2026-12-22T11:06:00Z"],
+    jobs: [
+      { camadaId: 25, tipo: "atualizar_arquivo", status: "concluido", erro: null, criadoEm: "2026-11-27T12:00:00Z", atualizadoEm: "2026-11-27T12:36:00Z", usuarioId: AUTOMACAO },
+      ...rodada("2026-12-22"),
+    ],
+    camadas: comEspelho,
+  });
+  const espelho = r.camadas.find((c) => c.id === 25);
+  assert.equal(espelho.situacao, "em_dia");
+  assert.equal(espelho.ultimaAtualizacao, "2026-12-22T11:25:00Z");
+  assert.equal(r.atrasadas, 0);
+});
+
+test("espelho: erro antigo no envio próprio não vale depois que a base atualizou", () => {
+  const comEspelho = [
+    ...camadas,
+    { id: 25, nome: "Talhões", mapaNome: "Temático", versao: "x", publicadoEm: "2026-07-01T12:00:00Z", origemId: 5 },
+  ];
+  const r = resumirAutomacao({
+    agora: "2026-12-22T15:00:00Z",
+    automacaoId: AUTOMACAO,
+    logins: ["2026-12-22T11:06:00Z"],
+    jobs: [
+      { camadaId: 25, tipo: "atualizar_arquivo", status: "erro", erro: "falhou", criadoEm: "2026-11-27T12:00:00Z", atualizadoEm: "2026-11-27T12:36:00Z", usuarioId: AUTOMACAO },
+      ...rodada("2026-12-22"),
+    ],
+    camadas: comEspelho,
+  });
+  assert.equal(r.camadas.find((c) => c.id === 25).situacao, "em_dia");
+});
