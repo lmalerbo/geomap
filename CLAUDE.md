@@ -3448,3 +3448,41 @@ recém-subida sem consulta (poupada) e reinício.
 **Ao publicar no servidor geo**: as pontes empilhadas pelo vigia antigo
 continuam abertas. Feche todas as janelas "GeoMap - Ponte DroneManagement"
 antes do `git pull` e depois rode `Reiniciar ponte.cmd`.
+
+**Visão geral: falso atraso em espelho e tabela enxuta (2026-12-22)**: a
+Visão geral avisava "A atualização automática não chega há 25 dias" para a
+Talhões do Temático (camada 25), que na verdade estava na versão do dia
+(espelho da 5). Era um falso alarme.
+- **Causa** (`backend/src/lib/saudeAutomacao.js`): a camada tinha um envio
+  direto de 27/11, de antes de virar espelho. Esse envio ainda cabia na
+  janela de 30 dias de jobs da rota `/admin/visao-geral` e valia mais que
+  a data da base.
+- **Correção**: num espelho vale a data mais recente entre o envio próprio
+  e a base. Um erro antigo no envio próprio também deixa de contar depois
+  que a base atualizou. Há 2 testes novos em
+  `backend/test/saude-automacao.test.js`.
+- **"Parada desde"** (`AdminVisaoGeral.jsx`): usa a data mais antiga entre
+  as camadas paradas. Antes pegava a mais recente de todas, inclusive das
+  que estão em dia.
+- **Tabela "Atualização das camadas"**:
+  - envio manual só aparece se a camada foi atualizada nos últimos 7 dias
+    (ou está processando);
+  - espelho entra na linha da sua base (nome da base, mapa somado à
+    lista), em vez de virar linha própria só por ter outro nome
+    ("Limites (cópia)", "Talhões — Voos");
+  - um espelho em situação diferente da base (com erro, por exemplo)
+    continua em linha separada.
+- **Admin → Camadas** (`AdminCamadas.jsx`): a base central deixou de ser
+  fixa nos IDs 5 e 1. Agora vem do resumo da automação (camadas que ela
+  mantém e que não são espelho) e das camadas que já têm espelhos. A faixa
+  e as etiquetas de base central/espelho trocaram emojis e estilo inline
+  pelas classes `adm-*`.
+- **Irrigação**: Talhões (48) e Limites (43) não recebem atualização desde
+  16/11 e 18/11. Saíram do mapeamento da automação e não viraram espelho,
+  e é de propósito: o mapa de Irrigação ainda não vai ser desenvolvido
+  (decisão do Leo). Com a regra nova elas nem aparecem na tabela; não
+  tratar como bug.
+- **Plano em aberto**: juntar a aba Camadas dentro de Mapas, em
+  `docs/PLANO_MERGE_CAMADAS_EM_MAPAS.md` (aguardando aprovação). O
+  protótipo citado nele (`frontend/admin-camadas-merge-prototype.html`)
+  continua fora do repositório.
