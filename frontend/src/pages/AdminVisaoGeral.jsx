@@ -71,11 +71,16 @@ function frasesAtividade(a) {
 // Agrupa camadas com o mesmo nome e situação (ex.: Talhões atrasada nos 4
 // mapas vira 1 linha "Geral, Temático, ICOL, Irrigação").
 function agruparCamadas(camadas) {
+  // Espelho entra na linha da sua base (recebe o mesmo arquivo): o nome
+  // mostrado é o da base, e o mapa do espelho soma na lista de mapas.
+  const porId = new Map(camadas.map((c) => [c.id, c]));
   const grupos = new Map();
   for (const c of camadas) {
-    const chave = `${c.nome}|${c.situacao}|${c.diasAtraso}`;
-    if (!grupos.has(chave)) grupos.set(chave, { ...c, mapas: [] });
-    grupos.get(chave).mapas.push(c.mapaNome);
+    const base = (c.origemId != null && porId.get(c.origemId)) || c;
+    const chave = `${base.id}|${c.situacao}|${c.diasAtraso}`;
+    if (!grupos.has(chave)) grupos.set(chave, { ...c, id: base.id, nome: base.nome, mapas: [] });
+    const grupo = grupos.get(chave);
+    if (!grupo.mapas.includes(c.mapaNome)) grupo.mapas.push(c.mapaNome);
   }
   return [...grupos.values()].sort(
     (a, b) => SITUACAO_CAMADA[a.situacao].ordem - SITUACAO_CAMADA[b.situacao].ordem || a.nome.localeCompare(b.nome)
@@ -272,7 +277,7 @@ function ConteudoVisaoGeral({ resumo }) {
               const sit = SITUACAO_CAMADA[l.situacao];
               const rotulo = l.situacao === "atrasada" ? `${sit.rotulo} · ${plural(l.diasAtraso, "dia", "dias")}` : sit.rotulo;
               return (
-                <div key={`${l.nome}|${l.situacao}|${l.diasAtraso}`} className="adm-tabela-linha" role="row">
+                <div key={`${l.id}|${l.situacao}|${l.diasAtraso}`} className="adm-tabela-linha" role="row">
                   <span role="cell" className="adm-forte">{l.nome}</span>
                   <span role="cell" className="adm-suave">{l.mapas.join(", ")}</span>
                   <span role="cell" className="adm-suave adm-numerico">
